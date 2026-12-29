@@ -1,5 +1,9 @@
 import type { BuildingDef, BuildingId } from '../game/types';
 
+/**
+ * Thirteen buildings. Every building is opened by a node of the «Стая» branch
+ * in the dragon tree — even the very first nest.
+ */
 export const BUILDINGS: BuildingDef[] = [
   {
     id: 'nest',
@@ -8,7 +12,7 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 15,
     income: 0.2,
     growth: 1.14,
-    unlock: null,
+    unlock: 'horde_1',
     sprite: 'nest',
   },
   {
@@ -22,13 +26,23 @@ export const BUILDINGS: BuildingDef[] = [
     sprite: 'gnomes',
   },
   {
+    id: 'mill',
+    name: 'Мельница-монетница',
+    desc: 'Мелит золотые зёрна в звонкую муку. Ветряк крутится — казна пухнет.',
+    baseCost: 480,
+    income: 4.6,
+    growth: 1.14,
+    unlock: 'horde_3',
+    sprite: 'mill',
+  },
+  {
     id: 'forge',
     name: 'Кузница',
     desc: 'Куёт монеты из того, что плохо лежит. Обычно — у соседей.',
     baseCost: 1_100,
     income: 10,
     growth: 1.15,
-    unlock: 'horde_3',
+    unlock: 'horde_4',
     sprite: 'forge',
   },
   {
@@ -38,8 +52,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 12_000,
     income: 75,
     growth: 1.15,
-    unlock: 'horde_4',
+    unlock: 'horde_5',
     sprite: 'alchemy',
+  },
+  {
+    id: 'library',
+    name: 'Библиотека жадности',
+    desc: 'Книги здесь учат только одному: как разбогатеть. И как не делиться.',
+    baseCost: 48_000,
+    income: 240,
+    growth: 1.15,
+    unlock: 'horde_6',
+    sprite: 'library',
   },
   {
     id: 'airship',
@@ -48,7 +72,7 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 130_000,
     income: 550,
     growth: 1.15,
-    unlock: 'horde_5',
+    unlock: 'horde_7',
     sprite: 'airship',
   },
   {
@@ -58,8 +82,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 1_500_000,
     income: 4_000,
     growth: 1.15,
-    unlock: 'horde_6',
+    unlock: 'horde_8',
     sprite: 'volcano',
+  },
+  {
+    id: 'observatory',
+    name: 'Обсерватория',
+    desc: 'Считает звёзды и пошлины с метеоритов. Телескоп смотрит строго в кошелёк.',
+    baseCost: 7_500_000,
+    income: 16_000,
+    growth: 1.15,
+    unlock: 'horde_9',
+    sprite: 'observatory',
   },
   {
     id: 'tax',
@@ -68,8 +102,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 18_000_000,
     income: 30_000,
     growth: 1.15,
-    unlock: 'horde_7',
+    unlock: 'horde_10',
     sprite: 'tax',
+  },
+  {
+    id: 'clocktower',
+    name: 'Часовая башня',
+    desc: 'Каждое тиканье — золотая монета. Время здесь работает только на дракона.',
+    baseCost: 90_000_000,
+    income: 130_000,
+    growth: 1.15,
+    unlock: 'horde_11',
+    sprite: 'clocktower',
   },
   {
     id: 'moon',
@@ -78,8 +122,18 @@ export const BUILDINGS: BuildingDef[] = [
     baseCost: 220_000_000,
     income: 220_000,
     growth: 1.15,
-    unlock: 'horde_8',
+    unlock: 'horde_12',
     sprite: 'moon',
+  },
+  {
+    id: 'starport',
+    name: 'Звёздная пристань',
+    desc: 'Отправляет корабли за золотом в другие галактики. Возвращаются все. Почти.',
+    baseCost: 2_500_000_000,
+    income: 2_200_000,
+    growth: 1.15,
+    unlock: 'horde_13',
+    sprite: 'starport',
   },
 ];
 

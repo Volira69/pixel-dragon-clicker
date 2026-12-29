@@ -2,12 +2,17 @@ import { ACHIEVEMENTS, ACHIEVEMENT_BY_ID } from '../data/achievements';
 import { BUILDINGS, BUILDING_BY_ID, BUILDING_IDS } from '../data/buildings';
 import {
   ACHIEVEMENT_BONUS,
+  BASE_CRIT_CHANCE,
+  BASE_CRIT_MULT,
   BASE_OFFLINE_CAP_HOURS,
   BASE_OFFLINE_RATE,
+  CRIT_CHANCE_CAP,
   ETERNALS,
   ETERNAL_BY_ID,
   LEGACY_BONUS_PER_PRESTIGE,
+  stashGold,
 } from '../data/eternal';
+import { EVENT_BY_ID } from '../data/events';
 import { PRESTIGE_MIN_RUN_GOLD, STAGES, stageIndexForGold, stageMultiplier } from '../data/stages';
 import { TREE_NODES, TREE_NODE_BY_ID } from '../data/tree';
 import type {
@@ -16,20 +21,32 @@ import type {
   AchievementMetric,
   BuildingId,
   BuyQuote,
+  CatchResult,
   ClickResult,
   EternalDef,
   EternalId,
+  EventKind,
   GameDerived,
   GameEvent,
   GameState,
   OfflineOffer,
   QuantityMode,
+  TreeNodeDef,
 } from './types';
 
 export const SAVE_KEY = 'zolotaya-lapa-save-v1';
 export const SAVE_VERSION = 1;
 export const AUTOSAVE_INTERVAL = 10;
 const OFFLINE_MIN_SECONDS = 60;
+
+/** Achievements on these metrics can unlock while the game just ticks. */
+const TICK_METRICS: ReadonlySet<AchievementMetric> = new Set([
+  'income',
+  'runGold',
+  'allGold',
+  'playSeconds',
+  'stage',
+]);
 
 function zeroBuildings(): Record<BuildingId, number> {
   return BUILDING_IDS.reduce(
@@ -72,6 +89,12 @@ export function createInitialState(sound = true): GameState {
     tutorialDone: false,
     sound,
     offlineCollected: false,
+    offlineClaims: 0,
+    offlineGoldTotal: 0,
+    eventsCaught: 0,
+    eventBuffs: 0,
+    eventGoldTotal: 0,
+    maxStage: 0,
     playSeconds: 0,
     lastSeen: Date.now(),
   };
@@ -93,6 +116,13 @@ export class GameEngine {
   lastSavedAt = 0;
   lastSaveOk = true;
   loadedFromSave = false;
+
+  /** Active event bonus (temporary click multiplier). Not saved. */
+  buffMult = 1;
+  buffRemaining = 0;
+  buffTotal = 0;
+  buffKind: EventKind | null = null;
+
   private autoSaveTimer = 0;
   private changeListeners = new Set<() => void>();
   private eventListeners = new Set<(event: GameEvent) => void>();
@@ -126,33 +156,105 @@ export class GameEngine {
     const s = this.state;
     const has = (id: string): boolean => s.nodes[id] === true;
     const unlockedCount = ACHIEVEMENTS.reduce((n, a) => n + (s.achievements[a.id] ? 1 : 0), 0);
+
+    // Aggregate every owned tree node once.
+    let clickAddSum = 0;
+    let clickMultProd = 1;
+    let critChanceAdd = 0;
+    let critMultProd = 1;
+    let critGoldProd = 1;
+    let allBonusSum = 0;
+    let allMultProd = 1;
+    let incomeBonusSum = 0;
+    let incomeMultProd = 1;
+    let costMultProd = 1;
+    let clickOfIncome = 0;
+    let clickEcho = 1;
+    let offlineRateAdd = 0;
+    let offlineCapAdd = 0;
+    let eventFreqMult = 1;
+    let eventRewardMult = 1;
+    let eventDurationMult = 1;
+    const specific = zeroBuildings();
+    for (const id of BUILDING_IDS) specific[id] = 1;
+
+    let clawNodes = 0;
+    let wealthNodes = 0;
+    let hordeNodes = 0;
+    let nodesOwned = 0;
+
+    for (const node of TREE_NODES) {
+      if (node.id === 'root' || !s.nodes[node.id]) continue;
+      nodesOwned += 1;
+      if (node.branch === 'claw') clawNodes += 1;
+      else if (node.branch === 'wealth') wealthNodes += 1;
+      else if (node.branch === 'horde') hordeNodes += 1;
+      const e = node.effect;
+      if (!e) continue;
+      if (e.clickAdd) clickAddSum += e.clickAdd;
+      if (e.clickMult) clickMultProd *= e.clickMult;
+      if (e.critChance) critChanceAdd += e.critChance;
+      if (e.critMultMult) critMultProd *= e.critMultMult;
+      if (e.critGoldMult) critGoldProd *= e.critGoldMult;
+      if (e.allBonus) allBonusSum += e.allBonus;
+      if (e.allMult) allMultProd *= e.allMult;
+      if (e.incomeBonus) incomeBonusSum += e.incomeBonus;
+      if (e.incomeMult) incomeMultProd *= e.incomeMult;
+      if (e.costMult) costMultProd *= e.costMult;
+      if (e.clickOfIncome) clickOfIncome += e.clickOfIncome;
+      if (e.clickEcho) clickEcho = Math.max(clickEcho, e.clickEcho);
+      if (e.offlineRateAdd) offlineRateAdd += e.offlineRateAdd;
+      if (e.offlineCapAdd) offlineCapAdd += e.offlineCapAdd;
+      if (e.eventFreqMult) eventFreqMult *= e.eventFreqMult;
+      if (e.eventRewardMult) eventRewardMult *= e.eventRewardMult;
+      if (e.eventDurationMult) eventDurationMult *= e.eventDurationMult;
+      if (e.buildingMult) {
+        for (const key of Object.keys(e.buildingMult) as BuildingId[]) {
+          const mult = e.buildingMult[key];
+          if (mult) specific[key] *= mult;
+        }
+      }
+    }
+
+    const et = s.eternal;
+    let eternalLevels = 0;
+    let eternalKinds = 0;
+    for (const def of ETERNALS) {
+      const lvl = et[def.id];
+      if (lvl > 0) {
+        eternalLevels += lvl;
+        eternalKinds += 1;
+      }
+    }
+
     const stageIndex = stageIndexForGold(s.totalRunGold);
-    const legacyMult = 1 + LEGACY_BONUS_PER_PRESTIGE * s.prestigeCount;
-    const eternalMult = 1 + 0.25 * s.eternal.golden_scale;
+    const legacyBonusPerPrestige = LEGACY_BONUS_PER_PRESTIGE + 0.05 * et.star_legacy;
+    const legacyMult = 1 + legacyBonusPerPrestige * s.prestigeCount;
+    const legacyMultNext = 1 + legacyBonusPerPrestige * (s.prestigeCount + 1);
+    const eternalMult = 1 + 0.25 * et.golden_scale;
     const stageMult = stageMultiplier(stageIndex);
     const achievementMult = 1 + ACHIEVEMENT_BONUS * unlockedCount;
 
     const globalMult =
-      legacyMult *
-      eternalMult *
-      stageMult *
-      achievementMult *
-      (has('wealth_1') ? 1.25 : 1) *
-      (has('wealth_5') ? 2 : 1) *
-      (has('wealth_6') ? 3 : 1);
-    const buildingMult = globalMult * (has('wealth_3') ? 1.75 : 1) * (has('wealth_4') ? 2 : 1);
-    const clickMult = globalMult * (has('claw_2') ? 2 : 1) * (has('claw_5') ? 3 : 1) * (has('claw_6') ? 3 : 1);
+      legacyMult * eternalMult * stageMult * achievementMult * (1 + allBonusSum) * allMultProd;
+    const buildingMult =
+      globalMult * (1 + incomeBonusSum) * incomeMultProd * (1 + 0.15 * et.rich_vein);
+    const clickMult = globalMult * clickMultProd * (1 + 0.2 * et.sharp_claws);
 
-    const baseClick = 1 + (has('claw_1') ? 1 : 0) + s.eternal.strong_paw;
-    const critChance = Math.min(0.8, 0.05 + (has('claw_3') ? 0.1 : 0) + (has('claw_4') ? 0.1 : 0) + s.eternal.dragon_luck * 0.02);
-    const critMult = has('claw_4') ? 10 : 5;
+    const baseClick = 1 + clickAddSum + et.strong_paw;
+    const critChance = Math.min(
+      CRIT_CHANCE_CAP,
+      BASE_CRIT_CHANCE + critChanceAdd + et.dragon_luck * 0.02,
+    );
+    const critMult = BASE_CRIT_MULT * critMultProd;
+    const critGoldMult = critGoldProd * (1 + 0.15 * et.crit_fang);
+    const costFactor = Math.max(0.2, costMultProd * Math.pow(0.97, et.haggle));
 
     const unitIncome = {} as Record<BuildingId, number>;
     let incomePerSec = 0;
     let buildingsTotal = 0;
     for (const b of BUILDINGS) {
-      const special = b.id === 'nest' && has('horde_1') ? 2 : 1;
-      const unit = b.income * buildingMult * special;
+      const unit = b.income * buildingMult * specific[b.id];
       unitIncome[b.id] = unit;
       const count = s.buildings[b.id];
       incomePerSec += count * unit;
@@ -164,75 +266,125 @@ export class GameEngine {
     for (const b of BUILDINGS) {
       const ok = b.unlock === null || has(b.unlock);
       unlocked[b.id] = ok;
-      if (ok) unlockedBuildings++;
+      if (ok) unlockedBuildings += 1;
     }
 
-    const nodesOwned = TREE_NODES.reduce((n, node) => (node.id !== 'root' && has(node.id) ? n + 1 : n), 0);
     const canPrestige = s.totalRunGold >= PRESTIGE_MIN_RUN_GOLD;
-    const starBoost = 1 + 0.15 * s.eternal.star_magnet;
+    const starBoost = 1 + 0.15 * et.star_magnet;
     const starsOnPrestige = canPrestige
       ? Math.max(1, Math.floor(10 * Math.cbrt(s.totalRunGold / PRESTIGE_MIN_RUN_GOLD) * starBoost))
       : 0;
+
+    const offlineRate = Math.min(1, BASE_OFFLINE_RATE + 0.1 * et.full_belly + offlineRateAdd);
+    const offlineCapHours =
+      BASE_OFFLINE_CAP_HOURS + 2 * et.full_belly + 2 * et.deep_dream + offlineCapAdd;
+
+    const clickGold = (baseClick * clickMult + incomePerSec * clickOfIncome) * this.buffMult;
 
     this.derived = {
       stageIndex,
       incomePerSec,
       unitIncome,
       baseClick,
-      clickGold: baseClick * clickMult,
+      clickGold,
       clickMult,
+      clickOfIncome,
+      clickEcho,
       globalMult,
       buildingMult,
       critChance,
       critMult,
-      costFactor: has('wealth_2') ? 0.9 : 1,
+      critGoldMult,
+      costFactor,
       legacyMult,
+      legacyBonusPerPrestige,
+      legacyMultNext,
       stageMult,
       achievementMult,
       eternalMult,
-      offlineRate: Math.min(1, BASE_OFFLINE_RATE + 0.1 * s.eternal.full_belly),
-      offlineCapHours: BASE_OFFLINE_CAP_HOURS + 2 * s.eternal.full_belly,
+      offlineRate,
+      offlineCapHours,
       starsOnPrestige,
       canPrestige,
       nodesOwned,
+      clawNodes,
+      wealthNodes,
+      hordeNodes,
       buildingsTotal,
       unlocked,
       unlockedBuildings,
       achievementsUnlocked: unlockedCount,
+      eternalLevels,
+      eternalKinds,
+      startGold: stashGold(et.golden_stash),
+      treeCostFactor: Math.pow(0.97, et.ancient_wisdom),
+      eventFreqMult: eventFreqMult * (1 + 0.2 * et.eagle_ear),
+      eventRewardMult: eventRewardMult * (1 + 0.2 * et.golden_bait),
+      eventDurationMult: eventDurationMult * (1 + 0.15 * et.long_moment),
+      clickBuffMult: this.buffMult,
     };
   }
 
-  private achievementValue(metric: AchievementMetric): number {
+  private achievementValue(def: AchievementDef): number {
     const s = this.state;
-    switch (metric) {
+    const d = this.derived;
+    switch (def.metric) {
       case 'clicks':
         return s.totalClicks;
+      case 'runClicks':
+        return s.runClicks;
       case 'crits':
         return s.crits;
-      case 'nestCount':
-        return s.buildings.nest;
       case 'buildingsTotal':
-        return this.derived.buildingsTotal;
+        return d.buildingsTotal;
+      case 'building':
+        return def.building ? s.buildings[def.building] : 0;
       case 'income':
-        return this.derived.incomePerSec;
+        return d.incomePerSec;
       case 'stage':
-        return this.derived.stageIndex;
+        return d.stageIndex;
       case 'treeNodes':
-        return this.derived.nodesOwned;
+        return d.nodesOwned;
+      case 'clawNodes':
+        return d.clawNodes;
+      case 'wealthNodes':
+        return d.wealthNodes;
+      case 'hordeNodes':
+        return d.hordeNodes;
       case 'prestige':
         return s.prestigeCount;
       case 'runGold':
         return s.totalRunGold;
+      case 'allGold':
+        return s.totalGoldAllTime;
       case 'offline':
         return s.offlineCollected ? 1 : 0;
+      case 'offlineClaims':
+        return s.offlineClaims;
+      case 'offlineGold':
+        return s.offlineGoldTotal;
       case 'unlockedBuildings':
-        return this.derived.unlockedBuildings;
+        return d.unlockedBuildings;
+      case 'eternalLevels':
+        return d.eternalLevels;
+      case 'eternalKinds':
+        return d.eternalKinds;
+      case 'totalStars':
+        return s.totalStars;
+      case 'eventsCaught':
+        return s.eventsCaught;
+      case 'eventBuffs':
+        return s.eventBuffs;
+      case 'eventGold':
+        return s.eventGoldTotal;
+      case 'playSeconds':
+        return s.playSeconds;
     }
   }
 
   getAchievementProgress(def: AchievementDef): { current: number; target: number; done: boolean } {
     return {
-      current: this.achievementValue(def.metric),
+      current: this.achievementValue(def),
       target: def.target,
       done: this.state.achievements[def.id] === true,
     };
@@ -244,6 +396,10 @@ export class GameEngine {
     this.recompute();
     let structural = false;
 
+    if (this.state.maxStage < this.derived.stageIndex) {
+      this.state.maxStage = this.derived.stageIndex;
+    }
+
     if (this.derived.stageIndex > previousStage) {
       structural = true;
       if (emitEvents) {
@@ -254,11 +410,11 @@ export class GameEngine {
     }
 
     const unlocked: string[] = [];
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 4; pass++) {
       let found = false;
       for (const ach of ACHIEVEMENTS) {
         if (this.state.achievements[ach.id]) continue;
-        if (this.achievementValue(ach.metric) >= ach.target) {
+        if (this.achievementValue(ach) >= ach.target) {
           this.state.achievements[ach.id] = true;
           unlocked.push(ach.id);
           found = true;
@@ -289,6 +445,19 @@ export class GameEngine {
     const rawBuildings = (parsed.buildings ?? {}) as Record<string, unknown>;
     for (const id of BUILDING_IDS) buildings[id] = Math.min(1_000_000_000, intNonNegative(rawBuildings[id], 0));
 
+    // Migration for saves made before buildings were gated by the tree:
+    // owning a building implies its unlock node (and the chain above it).
+    for (const b of BUILDINGS) {
+      if (buildings[b.id] <= 0 || !b.unlock) continue;
+      let nodeId: string | undefined = b.unlock;
+      let guard = 0;
+      while (nodeId && nodeId !== 'root' && guard++ < 64) {
+        if (nodes[nodeId]) break;
+        nodes[nodeId] = true;
+        nodeId = TREE_NODE_BY_ID[nodeId]?.requires[0];
+      }
+    }
+
     const eternal = zeroEternals();
     const rawEternal = (parsed.eternal ?? {}) as Record<string, unknown>;
     for (const e of ETERNALS) eternal[e.id] = Math.min(e.maxLevel, intNonNegative(rawEternal[e.id], 0));
@@ -315,6 +484,12 @@ export class GameEngine {
       tutorialDone: parsed.tutorialDone === true,
       sound: parsed.sound !== false,
       offlineCollected: parsed.offlineCollected === true,
+      offlineClaims: intNonNegative(parsed.offlineClaims, 0),
+      offlineGoldTotal: finiteNonNegative(parsed.offlineGoldTotal, 0),
+      eventsCaught: intNonNegative(parsed.eventsCaught, 0),
+      eventBuffs: intNonNegative(parsed.eventBuffs, 0),
+      eventGoldTotal: finiteNonNegative(parsed.eventGoldTotal, 0),
+      maxStage: intNonNegative(parsed.maxStage, 0),
       playSeconds: finiteNonNegative(parsed.playSeconds, 0),
       lastSeen: finiteNonNegative(parsed.lastSeen, Date.now()),
     };
@@ -355,6 +530,7 @@ export class GameEngine {
           gold,
           rate: this.derived.offlineRate,
           capHours: this.derived.offlineCapHours,
+          income: this.derived.incomePerSec,
           capped: rawSeconds > capSeconds,
         };
       }
@@ -405,11 +581,28 @@ export class GameEngine {
     }
     this.state.playSeconds += step;
 
+    let buffChanged = false;
+    if (this.buffRemaining > 0) {
+      this.buffRemaining = Math.max(0, this.buffRemaining - step);
+      if (this.buffRemaining <= 0) {
+        this.buffMult = 1;
+        this.buffTotal = 0;
+        const ended = this.buffKind;
+        this.buffKind = null;
+        this.recompute();
+        this.emit({ type: 'event-buff-end' });
+        buffChanged = ended !== null;
+      }
+    }
+
     // Income grows every frame, so evolution and income achievements can fire
     // without any direct player action.
     const stageWillChange = stageIndexForGold(this.state.totalRunGold) !== before;
     this.recompute();
     if (stageWillChange) {
+      if (this.state.maxStage < this.derived.stageIndex) {
+        this.state.maxStage = this.derived.stageIndex;
+      }
       if (this.derived.stageIndex > before) {
         for (let stage = before + 1; stage <= this.derived.stageIndex; stage++) {
           this.emit({ type: 'evolution', from: stage - 1, to: stage });
@@ -418,8 +611,10 @@ export class GameEngine {
       this.structRev++;
       this.unlockAchievementsAfterTick();
       this.notify();
-    } else if (this.incomeAchievementMayUnlock()) {
+    } else if (this.tickAchievementMayUnlock()) {
       this.unlockAchievementsAfterTick();
+      this.notify();
+    } else if (buffChanged) {
       this.notify();
     }
 
@@ -430,21 +625,21 @@ export class GameEngine {
     }
   }
 
-  private incomeAchievementMayUnlock(): boolean {
+  private tickAchievementMayUnlock(): boolean {
     for (const a of ACHIEVEMENTS) {
       if (this.state.achievements[a.id]) continue;
-      if (a.metric === 'income' && this.derived.incomePerSec >= a.target) return true;
+      if (TICK_METRICS.has(a.metric) && this.achievementValue(a) >= a.target) return true;
     }
     return false;
   }
 
   private unlockAchievementsAfterTick(): void {
     const unlocked: string[] = [];
-    for (let pass = 0; pass < 3; pass++) {
+    for (let pass = 0; pass < 4; pass++) {
       let found = false;
       for (const a of ACHIEVEMENTS) {
         if (this.state.achievements[a.id]) continue;
-        if (this.achievementValue(a.metric) >= a.target) {
+        if (this.achievementValue(a) >= a.target) {
           this.state.achievements[a.id] = true;
           unlocked.push(a.id);
           found = true;
@@ -463,17 +658,66 @@ export class GameEngine {
   clickDragon(): ClickResult {
     const d = this.derived;
     const crit = Math.random() < d.critChance;
-    const amount = Math.max(1, Math.round(d.clickGold * (crit ? d.critMult : 1)));
-    this.state.gold += amount;
-    this.state.totalRunGold += amount;
-    this.state.totalGoldAllTime += amount;
+    const echo = d.clickEcho > 1 && (this.state.runClicks + 1) % 10 === 0;
+    // Crits and echo multiply the claw part only; the "share of income" part
+    // stays steady so clicking remains a pleasant bonus, not a replacement for
+    // buildings.
+    const clawPart = d.baseClick * d.clickMult * d.clickBuffMult * (crit ? d.critMult * d.critGoldMult : 1);
+    const incomePart = d.incomePerSec * d.clickOfIncome * d.clickBuffMult;
+    let amount = clawPart + incomePart;
+    if (echo) amount *= d.clickEcho;
+    const rounded = Math.max(1, Math.round(amount));
+    this.state.gold += rounded;
+    this.state.totalRunGold += rounded;
+    this.state.totalGoldAllTime += rounded;
     this.state.runClicks += 1;
     this.state.totalClicks += 1;
     if (crit) this.state.crits += 1;
 
     const structural = this.progress(true);
     if (structural) this.notify();
-    return { amount, crit };
+    return { amount: rounded, crit, echo };
+  }
+
+  // ── Background events ───────────────────────────────────────────────────
+  /** Public handler called by the scene when the player clicks an event. */
+  catchEvent(kind: EventKind): CatchResult {
+    if (this.offlineOffer) return { ok: false, kind };
+    const def = EVENT_BY_ID[kind];
+    if (!def) return { ok: false, kind };
+    const d = this.derived;
+    this.state.eventsCaught += 1;
+
+    if (def.effect === 'coins') {
+      const incomePart = d.incomePerSec * (def.coinsSeconds ?? 30);
+      const clickPart = d.clickGold * (def.minClickMult ?? 10);
+      const gold = Math.max(1, Math.round(Math.max(incomePart, clickPart, 25) * d.eventRewardMult));
+      this.state.gold += gold;
+      this.state.totalRunGold += gold;
+      this.state.totalGoldAllTime += gold;
+      this.state.eventGoldTotal += gold;
+      this.emit({ type: 'event-catch', kind, gold });
+      this.progress(true);
+      this.notify();
+      return { ok: true, kind, gold };
+    }
+
+    const buffMult = def.buffMult ?? 2;
+    const buffSeconds = (def.buffSeconds ?? 30) * d.eventDurationMult;
+    this.startBuff(kind, buffMult, buffSeconds);
+    this.emit({ type: 'event-catch', kind, buffMult, buffSeconds });
+    this.progress(true);
+    this.notify();
+    return { ok: true, kind, buffMult, buffSeconds };
+  }
+
+  private startBuff(kind: EventKind, mult: number, seconds: number): void {
+    this.buffKind = kind;
+    this.buffMult = mult;
+    this.buffRemaining = seconds;
+    this.buffTotal = seconds;
+    this.state.eventBuffs += 1;
+    this.recompute();
   }
 
   // ── Buildings ───────────────────────────────────────────────────────────
@@ -530,6 +774,13 @@ export class GameEngine {
     return this.state.nodes[id] === true;
   }
 
+  /** Node price including all discounts (eternal «Мудрость веков»). */
+  getNodeCost(nodeOrId: string | TreeNodeDef): number {
+    const node = typeof nodeOrId === 'string' ? TREE_NODE_BY_ID[nodeOrId] : nodeOrId;
+    if (!node) return 0;
+    return Math.ceil(node.cost * this.derived.treeCostFactor - 1e-9);
+  }
+
   canBuyNode(id: string): boolean {
     const node = TREE_NODE_BY_ID[id];
     return !!node && !this.state.nodes[id] && node.requires.every((req) => this.state.nodes[req]);
@@ -544,10 +795,11 @@ export class GameEngine {
       const missingName = missing ? TREE_NODE_BY_ID[missing]?.name : '';
       return { ok: false, reason: `Сначала откройте узел «${missingName ?? 'предыдущий'}».` };
     }
-    if (this.state.gold + 1e-6 < node.cost) {
+    const cost = this.getNodeCost(node);
+    if (this.state.gold + 1e-6 < cost) {
       return { ok: false, reason: 'Не хватает золота на этот узел.' };
     }
-    this.state.gold = Math.max(0, this.state.gold - node.cost);
+    this.state.gold = Math.max(0, this.state.gold - cost);
     this.state.nodes[id] = true;
     this.progress(true);
     this.structRev++;
@@ -583,15 +835,20 @@ export class GameEngine {
     if (gained <= 0) return { ok: false, reason: 'Перерождение пока не даст звёзд.' };
 
     const s = this.state;
+    const startGold = this.derived.startGold;
     s.stars += gained;
     s.totalStars += gained;
     s.prestigeCount += 1;
-    s.gold = 0;
+    s.gold = startGold;
     s.totalRunGold = 0;
     s.runClicks = 0;
     s.buildings = zeroBuildings();
     const fresh = createInitialState(s.sound);
     s.nodes = fresh.nodes;
+    this.buffMult = 1;
+    this.buffRemaining = 0;
+    this.buffTotal = 0;
+    this.buffKind = null;
 
     this.recompute();
     this.emit({ type: 'prestige', stars: gained });
@@ -611,6 +868,8 @@ export class GameEngine {
     this.state.totalRunGold += offer.gold;
     this.state.totalGoldAllTime += offer.gold;
     this.state.offlineCollected = true;
+    this.state.offlineClaims += 1;
+    this.state.offlineGoldTotal += offer.gold;
     this.state.lastSeen = Date.now();
     this.progress(true);
     this.structRev++;
@@ -619,12 +878,16 @@ export class GameEngine {
     return { ok: true };
   }
 
-  /** Dynamic tutorial step: 0 click, 1 nest, 2 tree, 3 free play, -1 done. */
+  /**
+   * Dynamic tutorial step:
+   * 0 click, 1 open the tree and buy «Тёплый уголок», 2 buy the nest in the
+   * shop, 3 free play, -1 done.
+   */
   tutorialStep(): number {
     if (this.state.tutorialDone) return -1;
     if (this.state.totalClicks === 0) return 0;
-    if (this.state.buildings.nest === 0) return 1;
-    if (this.derived.nodesOwned < 1) return 2;
+    if (!this.state.nodes.horde_1) return 1;
+    if (this.state.buildings.nest === 0) return 2;
     return 3;
   }
 
@@ -645,6 +908,10 @@ export class GameEngine {
     this.state = createInitialState(sound);
     this.offlineOffer = null;
     this.autoSaveTimer = 0;
+    this.buffMult = 1;
+    this.buffRemaining = 0;
+    this.buffTotal = 0;
+    this.buffKind = null;
     this.recompute();
     this.structRev++;
     try {

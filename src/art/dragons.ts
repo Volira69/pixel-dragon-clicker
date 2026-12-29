@@ -1,11 +1,13 @@
 import { ArtGrid, getMatrixCanvas, sparkle } from './grid';
 import type { Point } from './grid';
+import { EXTRA_DRAGON_PALETTES } from './dragonsExtra';
+import { EXTRA_DRAGON_GENERATORS, EXTRA_DRAGON_PALETTES_2 } from './dragonsExtra2';
 
 /**
  * Six hand-tuned palettes: every evolution changes the dragon's colours,
  * silhouette, size and mood. All sprites are built as pixel matrices below.
  */
-export const DRAGON_PALETTES: Record<string, string>[] = [
+const BASE_DRAGON_PALETTES: Record<string, string>[] = [
   {
     // 0 — egg
     K: '#22142e',
@@ -164,6 +166,142 @@ export const DRAGON_PALETTES: Record<string, string>[] = [
     C: '#62f6ff',
     M: '#ff6ad5',
   },
+  {
+    // 6 — crystal
+    K: '#12132e',
+    B: '#2fb8cf',
+    L: '#8ff2ff',
+    H: '#e8ffff',
+    G: '#16788e',
+    D: '#0c4a63',
+    Y: '#ffe9a8',
+    y: '#c99a54',
+    W: '#fff8e0',
+    R: '#7a5cff',
+    r: '#3a2a9e',
+    P: '#b39bff',
+    V: '#ffe8b0',
+    v: '#b98a56',
+    A: '#ffd23f',
+    a: '#c47a1f',
+    Z: '#fff29a',
+    E: '#f2ffff',
+    e: '#12132e',
+    I: '#7af7e2',
+    T: '#ffffff',
+    C: '#7af7e2',
+    M: '#ff8fd8',
+  },
+  {
+    // 7 — mythic
+    K: '#150a2b',
+    B: '#9a3fc4',
+    L: '#d77df2',
+    H: '#ffe0ff',
+    G: '#5d257f',
+    D: '#33144d',
+    Y: '#ffd98a',
+    y: '#c48d4a',
+    W: '#fff0c8',
+    R: '#ff5d8f',
+    r: '#a32660',
+    P: '#ffb3d1',
+    V: '#ffe9b0',
+    v: '#c79a5c',
+    A: '#ffcf3d',
+    a: '#c47a1f',
+    Z: '#fff29a',
+    E: '#fff7e0',
+    e: '#150a2b',
+    I: '#ffb52e',
+    T: '#ffffff',
+    C: '#7af7e2',
+    M: '#ff73c8',
+  },
+  {
+    // 8 — divine
+    K: '#1a1530',
+    B: '#e8dcc0',
+    L: '#fff6dd',
+    H: '#ffffff',
+    G: '#b8a47a',
+    D: '#6f6248',
+    Y: '#ffe2a0',
+    y: '#d2a45c',
+    W: '#fffbe8',
+    R: '#6fb6ff',
+    r: '#3a6bc4',
+    P: '#b9dcff',
+    V: '#ffe9b0',
+    v: '#c79a5c',
+    A: '#ffd23f',
+    a: '#c47a1f',
+    Z: '#fff8b0',
+    E: '#fffdf0',
+    e: '#1a1530',
+    I: '#ffb52e',
+    T: '#ffffff',
+    C: '#fff29a',
+    M: '#ffd23f',
+  },
+  {
+    // 9 — chrono
+    K: '#0d0a22',
+    B: '#4a3f8f',
+    L: '#7f72d6',
+    H: '#d6ccff',
+    G: '#2a2466',
+    D: '#17133f',
+    Y: '#e8b25c',
+    y: '#a8743a',
+    W: '#ffe6a8',
+    R: '#2fa8b8',
+    r: '#165c7a',
+    P: '#6fe0e8',
+    V: '#f0d08a',
+    v: '#a67c3f',
+    A: '#ffcf3d',
+    a: '#b8761f',
+    Z: '#fff29a',
+    E: '#f2ffe8',
+    e: '#0d0a22',
+    I: '#7af7e2',
+    T: '#ffffff',
+    C: '#7af7e2',
+    M: '#ff73c8',
+  },
+  {
+    // 10 — primordial
+    K: '#07051a',
+    B: '#3a2b6b',
+    L: '#6b54b8',
+    H: '#d2beff',
+    G: '#1f1642',
+    D: '#100a28',
+    Y: '#ffd27a',
+    y: '#c48d4a',
+    W: '#fff3c4',
+    R: '#c73a8f',
+    r: '#6b1a6e',
+    P: '#ff9ad6',
+    V: '#ffe9b0',
+    v: '#c79a5c',
+    A: '#ffd23f',
+    a: '#c47a1f',
+    Z: '#fff29a',
+    E: '#fffbe6',
+    e: '#07051a',
+    I: '#ffb52e',
+    T: '#ffffff',
+    C: '#ffd23f',
+    M: '#ff6ad5',
+  },
+];
+
+export const DRAGON_PALETTES: Record<string, string>[] = [
+  ...BASE_DRAGON_PALETTES,
+  ...EXTRA_DRAGON_PALETTES,
+  ...EXTRA_DRAGON_PALETTES_2,
 ];
 
 interface OrbOpts {
@@ -176,7 +314,7 @@ interface OrbOpts {
 }
 
 /** Shaded pixel ball with a light source at the top-left. */
-function orb(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, o: OrbOpts = {}): void {
+export function orb(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, o: OrbOpts = {}): void {
   const shadow = o.shadow ?? 'D';
   const base = o.base ?? 'B';
   const light = o.light ?? 'L';
@@ -189,7 +327,7 @@ function orb(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, o: OrbO
   if (hi) g.ell(cx - rx * 0.3, cy - ry * 0.34, rx * hiK, ry * (hiK - 0.04), hi);
 }
 
-function belly(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, plates: number[]): void {
+export function belly(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, plates: number[]): void {
   g.ell(cx + 0.6, cy + 1.2, rx + 0.4, ry + 0.4, 'y');
   g.ell(cx, cy, rx, ry, 'Y');
   g.ell(cx - rx * 0.24, cy - ry * 0.3, rx * 0.52, ry * 0.4, 'W');
@@ -204,7 +342,7 @@ function belly(g: ArtGrid, cx: number, cy: number, rx: number, ry: number, plate
   }
 }
 
-interface WingSpec {
+export interface WingSpec {
   pts: Point[];
   shoulder: Point;
   wrist: Point;
@@ -212,7 +350,7 @@ interface WingSpec {
   claw?: Point;
 }
 
-interface WingOpts {
+export interface WingOpts {
   arm?: boolean;
   ribs?: boolean;
   thinArm?: boolean;
@@ -221,7 +359,7 @@ interface WingOpts {
 }
 
 /** A bat-like wing membrane with shading, an arm bone and finger ribs. */
-function drawWing(g: ArtGrid, cx: number, cy: number, side: 1 | -1, spec: WingSpec, o: WingOpts = {}): void {
+export function drawWing(g: ArtGrid, cx: number, cy: number, side: 1 | -1, spec: WingSpec, o: WingOpts = {}): void {
   const at = (p: Point): Point => [cx + side * p[0], cy + p[1]];
   const poly = spec.pts.map(at);
   const maxDx = Math.max(...spec.pts.map((p) => Math.abs(p[0])), 1);
@@ -262,7 +400,7 @@ function drawWing(g: ArtGrid, cx: number, cy: number, side: 1 | -1, spec: WingSp
   }
 }
 
-function spadeTail(g: ArtGrid, tipX: number, tipY: number, char: string, light: string, shadow = 'D'): void {
+export function spadeTail(g: ArtGrid, tipX: number, tipY: number, char: string, light: string, shadow = 'D'): void {
   g.ell(tipX + 0.8, tipY + 0.8, 3.1, 4, shadow);
   g.ell(tipX, tipY, 2.7, 3.6, char);
   g.ell(tipX - 0.7, tipY - 0.9, 1.1, 1.5, light);
@@ -909,7 +1047,15 @@ function makeCosmic(): string[] {
   return g.toRows();
 }
 
-const GENERATORS: (() => string[])[] = [makeEgg, makeHatchling, makeTeen, makeAdult, makeAncient, makeCosmic];
+const GENERATORS: (() => string[])[] = [
+  makeEgg,
+  makeHatchling,
+  makeTeen,
+  makeAdult,
+  makeAncient,
+  makeCosmic,
+  ...EXTRA_DRAGON_GENERATORS,
+];
 const rowsCache: string[][] = [];
 
 export const DRAGON_STAGE_COUNT = GENERATORS.length;

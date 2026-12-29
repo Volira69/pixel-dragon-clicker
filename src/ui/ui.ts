@@ -1,9 +1,10 @@
-import { ACHIEVEMENTS } from '../data/achievements';
+import { ACHIEVEMENTS, ACHIEVEMENT_GROUPS } from '../data/achievements';
 import { BUILDINGS, BUILDING_BY_ID } from '../data/buildings';
-import { ETERNALS, LEGACY_BONUS_PER_PRESTIGE } from '../data/eternal';
-import { PRESTIGE_MIN_RUN_GOLD, STAGES } from '../data/stages';
-import { NON_ROOT_NODE_COUNT, TREE_BRANCHES, TREE_NODE_BY_ID, TREE_NODES } from '../data/tree';
-import type { BuildingId, GameEvent, IconName, QuantityMode, TreeNodeDef } from '../game/types';
+import { ETERNALS } from '../data/eternal';
+import { EVENT_BY_ID } from '../data/events';
+import { CLASSIC_LAST_STAGE, PRESTIGE_MIN_RUN_GOLD, STAGES } from '../data/stages';
+import { NON_ROOT_NODE_COUNT, TREE_BRANCHES, TREE_LANES, TREE_NODE_BY_ID, TREE_NODES } from '../data/tree';
+import type { BuildingId, CatchResult, EventDef, GameEvent, IconName, QuantityMode, TreeNodeDef } from '../game/types';
 import { drawIconCanvas } from '../art/icons';
 import { getDragonCanvas } from '../art/dragons';
 import { clamp, formatClock, formatDuration, formatNumber, formatPercent, formatRate, plural } from '../game/format';
@@ -36,7 +37,22 @@ const PORTRAIT_BG = [
   'linear-gradient(160deg,#4f236f 0%,#ff7a52 100%)',
   'linear-gradient(160deg,#10184a 0%,#4b6fd0 100%)',
   'linear-gradient(160deg,#160b4a 0%,#c04ab2 100%)',
+  'linear-gradient(160deg,#062a3d 0%,#8ff2ff 100%)',
+  'linear-gradient(160deg,#3a0f5c 0%,#ff9ad6 100%)',
+  'linear-gradient(160deg,#7a5a1a 0%,#fff3c4 100%)',
+  'linear-gradient(160deg,#060a30 0%,#c9a35a 100%)',
+  'linear-gradient(160deg,#1a0a2e 0%,#ffb347 100%)',
 ];
+
+/** Icon shown in the toast when a background event appears. */
+const EVENT_ICON: Record<string, IconName> = {
+  bird: 'feather',
+  beetle: 'coin',
+  firefly: 'sun',
+  meteor: 'flame',
+  spirit: 'gem',
+  wishstar: 'star',
+};
 
 const BRANCH_COLOR: Record<string, string> = {
   root: '#fff0b0',
@@ -45,14 +61,16 @@ const BRANCH_COLOR: Record<string, string> = {
   horde: '#5fe0c4',
 };
 
-const TREE_W = 960;
-const TREE_H = 670;
-const NODE_W = 196;
-const NODE_H = 60;
-const COL_X: Record<string, number> = { claw: 2, wealth: 382, horde: 762 };
-const ROOT_X = 382;
-const ROOT_Y = 14;
-const ROW_Y0 = 130;
+// Tree layout: three branches, each with three lanes (spine, side, side).
+const TREE_W = 1530;
+const TREE_H = 990;
+const NODE_W = 158;
+const NODE_H = 58;
+const LANE_STEP = 166;
+const BRANCH_X: Record<string, number> = { claw: 8, wealth: 520, horde: 1032 };
+const ROOT_X = 686;
+const ROOT_Y = 10;
+const ROW_Y0 = 126;
 const ROW_STEP = 66;
 
 const SVG_TREE =
@@ -89,6 +107,11 @@ export class UI {
 
   private goldEl: HTMLElement;
   private incomeEl: HTMLElement;
+  private buffPill: HTMLElement;
+  private buffText: HTMLElement;
+  private buffBar: HTMLElement;
+  private buffTime: HTMLElement;
+  private buffVisible = false;
   private soundBtn: HTMLButtonElement;
   private soundIco: HTMLElement;
   private soundLabel: HTMLElement;
@@ -129,6 +152,7 @@ export class UI {
   private treeHintMessage: string | null = null;
   private treeScrollLeft = 0;
   private treeScrollTop = 0;
+  private helpOverOffline = false;
   private evoTimer = 0;
 
   constructor(engine: GameEngine, audio: SoundManager) {
@@ -156,6 +180,10 @@ export class UI {
 
     this.goldEl = this.must('goldValue');
     this.incomeEl = this.must('incomeValue');
+    this.buffPill = this.must('buffPill');
+    this.buffText = this.must('buffText');
+    this.buffBar = this.must('buffBar');
+    this.buffTime = this.must('buffTime');
     this.soundBtn = this.must('soundBtn');
     this.soundIco = this.must('soundIco');
     this.soundLabel = this.must('soundLabel');
@@ -178,7 +206,11 @@ export class UI {
     this.prestigeLegacyNowEl = this.must('prestigeLegacyNow');
     this.prestigeLegacyNextEl = this.must('prestigeLegacyNext');
 
-    this.scene = new Scene(this.canvas, this.stageEl, engine, audio, { onCrit: this.handleCrit });
+    this.scene = new Scene(this.canvas, this.stageEl, engine, audio, {
+      onCrit: this.handleCrit,
+      onEventSpawn: this.handleEventSpawn,
+      onEventCatch: this.handleEventCatch,
+    });
     this.bindEvents();
   }
 
@@ -230,6 +262,10 @@ export class UI {
             </div>
             <div class="wallet-rate" id="incomeValue">0/с</div>
           </div>
+          <div class="buff-pill" id="buffPill" hidden title="Временный бонус к золоту за клик">
+            <span class="buff-pill-top"><span class="buff-pill-text" id="buffText">×2 КЛИК</span><span class="buff-pill-time" id="buffTime">30 с</span></span>
+            <span class="buff-pill-bar"><i id="buffBar"></i></span>
+          </div>
           <div class="hud-actions">
             <button class="px-btn gold js-open-tree" id="treeBtn" type="button" title="Древо дракона (клавиша T)">
               <span class="btn-ico">${SVG_TREE}</span><span class="btn-label">ДРЕВО</span>
@@ -257,7 +293,7 @@ export class UI {
               <canvas id="stagePortrait" aria-hidden="true"></canvas>
             </div>
             <div class="stage-info">
-              <div class="stage-eyebrow" id="stageEyebrow">СТАДИЯ 1 ИЗ 6</div>
+              <div class="stage-eyebrow" id="stageEyebrow">СТАДИЯ 1 ИЗ 11</div>
               <div class="stage-title"><span id="stageName">Яйцо</span><span class="stage-epithet" id="stageEpithet">Тихая кладка</span></div>
               <div class="bar" aria-hidden="true"><div class="bar-fill" id="stageBar"></div></div>
               <div class="stage-next" id="stageNext"></div>
@@ -278,6 +314,7 @@ export class UI {
         <div class="panel-body" id="panelBody" role="tabpanel" aria-labelledby="tabShop" tabindex="0"></div>
         <footer class="panel-foot">
           <div class="save-state" id="saveWrap"><span class="save-dot" id="saveDot"></span><span id="saveState">Автосохранение включено</span></div>
+          <button class="link-btn" type="button" data-action="help-offline">Оффлайн-награда?</button>
           <button class="link-btn danger" type="button" data-action="reset-open">Сбросить прогресс</button>
         </footer>
       </aside>
@@ -309,6 +346,17 @@ export class UI {
           <p class="modal-sub">Вас не было: <b id="offlineTime">—</b>. Дракон не терял времени даром и честно стерёг вашу казну.</p>
           <div class="offline-reward"><span>Накоплено золота</span><b id="offlineGold">+0</b></div>
           <p class="offline-meta" id="offlineMeta"></p>
+          <div class="offline-explain">
+            <div class="offline-explain-title">Как это посчитано</div>
+            <div class="offline-formula" id="offlineFormula"></div>
+            <ul class="offline-rules">
+              <li>Дракон копит <b id="offlineRuleRate">50%</b> вашего дохода в секунду, пока игра закрыта.</li>
+              <li>Лимит отсутствия — <b id="offlineRuleCap">8 ч</b>. Время сверх лимита не считается.</li>
+              <li>Берётся доход, который был у вас перед уходом.</li>
+              <li>«Сытое брюхо» даёт +10% и +2 ч за уровень, «Глубокий сон» — ещё +2 ч, навыки Древа — добавку к доле и лимиту.</li>
+            </ul>
+            <button class="link-btn offline-link" type="button" data-action="help-offline">Подробнее — в справке «Как играть»</button>
+          </div>
           <button class="px-btn gold wide" type="button" data-action="offline-claim">ЗАБРАТЬ ЗОЛОТО</button>
         </div>
       </div>
@@ -328,7 +376,7 @@ export class UI {
             <div class="confirm-cols">
               <div class="confirm-box keep">
                 <h4>Останется</h4>
-                <ul><li>звёзды и вечные улучшения</li><li>награды и их бонус +3%</li><li>наследие: +20% за каждое перерождение</li></ul>
+                <ul><li>звёзды и вечные улучшения</li><li>награды и их бонус +3%</li><li>наследие: <b id="prestigeKeepLegacy">+20%</b> за каждое перерождение</li></ul>
               </div>
               <div class="confirm-box reset">
                 <h4>Сбросится</h4>
@@ -379,11 +427,12 @@ export class UI {
           <div class="modal-body help-body">
             <ol class="help-list">
               <li><b>Кликайте по дракону.</b> Он стряхивает золотые чешуйки. Иногда клик критический — золота больше. На телефоне — касание, на клавиатуре — <kbd>Пробел</kbd>.</li>
-              <li><b>Покупайте постройки в «Лавке».</b> Они добывают золото сами. Переключатель ×1 / ×10 / МАКС помогает скупать оптом.</li>
-              <li><b>Открывайте Древо дракона</b> кнопкой «ДРЕВО» или клавишей <kbd>T</kbd>. Ветка «Стая» открывает новые постройки, «Коготь» усиливает клик, «Казна» — множители.</li>
-              <li><b>Растите дракона.</b> Чем больше золота заработано за забег, тем старше стадия: яйцо → дракончик → подросток → взрослый → древний → космический. Новая стадия меняет мир вокруг и даёт +15% к золоту.</li>
-              <li><b>Перерождайтесь в разделе «Вечность».</b> После 1M золота за забег можно получить звёзды, обменять их на вечные улучшения и начать заново с бонусом +20% за каждое перерождение.</li>
-              <li><b>Возвращайтесь.</b> Дракон копит 50% дохода, пока вас нет (до 8 часов). Улучшение «Сытое брюхо» увеличивает процент и лимит. Прогресс сохраняется в браузере автоматически.</li>
+              <li><b>Открывайте постройки через Древо дракона.</b> Кнопка «ДРЕВО» или клавиша <kbd>T</kbd>. Ветка «Стая» открывает постройки по очереди: сначала узел «Тёплый уголок» за 10 золота, и только после него в Лавке появляется «Тёплое гнездо». Каждая следующая постройка тоже сначала открывается узлом, а узлы-улучшения удваивают её доход.</li>
+              <li><b>Покупайте постройки в «Лавке».</b> Они добывают золото сами. Переключатель ×1 / ×10 / МАКС помогает скупать оптом. Ветка «Коготь» усиливает клик и криты (там же — каждый 10-й клик-эхо), «Казна» — множители, скидки, оффлайн и события.</li>
+              <li><b>Растите дракона.</b> Стадий 11: яйцо → дракончик → подросток → взрослый → древний → космический → кристальный → мифический → божественный → хранитель времён → первородный. Первые шесть видны уже в первом забеге, а стадии 7–11 достижимы и в первом забеге, но очень дороги: после 6-й стадии выгоднее переродиться — с наследием, звёздами и вечными улучшениями новые стадии приходят быстрее. Каждая стадия даёт +15% к золоту.</li>
+              <li><b>Ловите фоновые события.</b> Над сценой летают золотая птица, жук-золотоед, светлячок удачи, золотой метеор, дух казны и звезда желаний. Кликните по ним, пока они не улетели: получите монеты или временный бонус к золоту за клик (×2 или ×3 на 20–60 секунд). Таймер бонуса виден в HUD под кошельком.</li>
+              <li><b>Перерождайтесь в разделе «Вечность».</b> После 1M золота за забег можно получить звёзды, обменять их на вечные улучшения (их 16: крит, клик, старт, скидки, события, оффлайн, Древо, наследие) и начать заново с бонусом +20% за каждое перерождение.</li>
+              <li id="helpOffline"><b>Оффлайн-награда.</b> Пока игра закрыта, дракон копит <b>50%</b> вашего дохода в секунду, но не дольше <b>8 часов</b>. Формула: доход/с × доля × время (не больше лимита). Окно «С возвращением!» показывает расчёт по шагам. «Сытое брюхо» даёт +10% и +2 ч за уровень, «Глубокий сон» — ещё +2 ч, а узлы «Казна» добавляют к доле и лимиту. Прогресс сохраняется в браузере автоматически.</li>
             </ol>
             <p class="help-foot">Все звуки синтезируются в браузере. Игра работает без интернета после загрузки.</p>
           </div>
@@ -475,6 +524,15 @@ export class UI {
     const actionEl = target.closest<HTMLElement>('[data-action]');
     if (!actionEl) return;
     const action = actionEl.dataset.action;
+    if (action === 'help-open' || action === 'help-offline') {
+      this.openModal('helpModal');
+      if (action === 'help-offline' || this.engine.offlineOffer) {
+        window.setTimeout(() => {
+          document.getElementById('helpOffline')?.scrollIntoView({ block: 'center' });
+        }, 40);
+      }
+      return;
+    }
     if (action === 'buy') {
       const id = actionEl.dataset.id as BuildingId;
       const res = this.engine.buyBuilding(id, this.qty);
@@ -594,6 +652,26 @@ export class UI {
     if (event.type === 'evolution') {
       this.showEvolution(event.to);
       this.scene.celebrate(event.to);
+      if (event.to === CLASSIC_LAST_STAGE) {
+        // First run has reached the last classic stage: explain the long road ahead.
+        window.setTimeout(() => {
+          this.showToast({
+            title: 'Дальше — стадии 7–11',
+            sub: 'Они есть и в первом забеге, но очень дороги. Перерождение в «Вечности» даст наследие и звёзды — новые стадии придут быстрее.',
+            icon: 'star',
+            tone: 'star',
+            duration: 7000,
+          });
+        }, 3400);
+      } else if (event.to > CLASSIC_LAST_STAGE) {
+        this.showToast({
+          title: `Новая эпоха: ${STAGES[event.to]?.name ?? 'дракон'}`,
+          sub: 'Дракон за пределами классических стадий. Каждая ступень даёт +15% к золоту.',
+          icon: 'star',
+          tone: 'star',
+          duration: 4400,
+        });
+      }
       this.scheduleRefresh();
       return;
     }
@@ -612,7 +690,8 @@ export class UI {
       return;
     }
     if (event.type === 'prestige') {
-      const legacy = 1 + LEGACY_BONUS_PER_PRESTIGE * this.engine.state.prestigeCount;
+      const d = this.engine.derived;
+      const legacy = 1 + d.legacyBonusPerPrestige * this.engine.state.prestigeCount;
       this.scene.prestigeBurst();
       this.audio.prestige();
       this.showToast({
@@ -625,10 +704,53 @@ export class UI {
       this.scheduleRefresh();
       return;
     }
+    if (event.type === 'event-buff-end') {
+      this.showToast({
+        title: 'Бонус к клику закончился',
+        sub: 'Следующее событие уже в пути — не зевайте.',
+        tone: 'info',
+        duration: 2400,
+      });
+      return;
+    }
     if (event.type === 'notice') {
       this.showToast({ title: event.text, tone: event.tone === 'bad' ? 'bad' : 'info', duration: 2400 });
     }
   }
+
+  private handleEventSpawn = (def: EventDef): void => {
+    this.audio.eventSpawn();
+    this.showToast({
+      title: `${def.name}!`,
+      sub: `${def.hint} — успейте кликнуть по событию на сцене.`,
+      icon: EVENT_ICON[def.id] ?? 'star',
+      tone: def.effect === 'buff' ? 'star' : 'good',
+      duration: 3400,
+    });
+  };
+
+  private handleEventCatch = (res: CatchResult): void => {
+    const def = EVENT_BY_ID[res.kind]?.name ?? 'Событие';
+    const isBuff = res.gold === undefined;
+    this.audio.eventCatch(isBuff);
+    if (isBuff) {
+      this.showToast({
+        title: `${def}: ×${res.buffMult} к золоту за клик!`,
+        sub: `Бонус действует ${formatDuration(res.buffSeconds ?? 30)} — жмите на дракона!`,
+        icon: 'bolt',
+        tone: 'star',
+        duration: 3400,
+      });
+    } else {
+      this.showToast({
+        title: `${def}: +${formatNumber(res.gold ?? 0)} золота`,
+        sub: 'Монеты уже в казне.',
+        icon: 'coin',
+        tone: 'good',
+        duration: 2800,
+      });
+    }
+  };
 
   /* ───────────────────────────── toasts & effects ─────────────────────── */
 
@@ -685,7 +807,12 @@ export class UI {
   /* ───────────────────────────── modals ───────────────────────────────── */
 
   private openModal(id: string, focusTarget?: HTMLElement | null): void {
-    if (this.activeModal === 'offlineModal') return;
+    if (this.activeModal === 'offlineModal') {
+      // The offline reward cannot be skipped, but the help screen may be shown
+      // on top of it (the "Подробнее в справке" link inside the offline card).
+      if (id !== 'helpModal') return;
+      this.helpOverOffline = true;
+    }
     const el = document.getElementById(id);
     if (!el) return;
     this.lastFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -710,6 +837,14 @@ export class UI {
   private closeModal(): void {
     if (!this.activeModal || this.activeModal === 'offlineModal') return;
     const id = this.activeModal;
+    if (this.helpOverOffline && id === 'helpModal') {
+      // Closing the help opened from the offline window returns to that window.
+      this.helpOverOffline = false;
+      this.hideModal('helpModal');
+      this.activeModal = 'offlineModal';
+      this.app.classList.add('has-modal');
+      return;
+    }
     this.hideModal(id);
     const focus = this.lastFocus;
     this.lastFocus = null;
@@ -734,11 +869,17 @@ export class UI {
     const d = this.engine.derived;
     this.offlineTimeEl.textContent = formatDuration(offer.rawSeconds);
     this.offlineGoldEl.textContent = `+${formatNumber(offer.gold)}`;
-    let meta = `Доход: ${formatRate(d.incomePerSec)}. Зачислено ${formatPercent(offer.rate, 0)} дохода за ${formatDuration(offer.countedSeconds)} отсутствия.`;
+    let meta = `Вас не было ${formatDuration(offer.rawSeconds)}; засчитано ${formatDuration(offer.countedSeconds)}.`;
     if (offer.capped) {
-      meta += ` Сработал лимит «${offer.capHours} ч». Улучшение «Сытое брюхо» увеличит и процент, и лимит.`;
+      meta += ` Сработал лимит ${offer.capHours} ч: время сверх него не считается.`;
+    } else if (offer.gold <= 0) {
+      meta += ' Построек пока нет — доход в секунду равен нулю, поэтому и копить нечего.';
     }
     this.offlineMetaEl.textContent = meta;
+    this.must('offlineFormula').textContent = `${formatRate(offer.income)} × ${formatPercent(offer.rate, 0)} × ${formatDuration(offer.countedSeconds)} = +${formatNumber(offer.gold)}`;
+    this.must('offlineRuleRate').textContent = formatPercent(offer.rate, 0);
+    this.must('offlineRuleCap').textContent = `${offer.capHours} ч`;
+    void d;
     const el = this.must('offlineModal');
     this.lastFocus = null;
     el.hidden = false;
@@ -754,7 +895,8 @@ export class UI {
     if (!d.canPrestige) return;
     this.prestigeStarsEl.textContent = `+${d.starsOnPrestige} ${starWord(d.starsOnPrestige)}`;
     this.prestigeLegacyNowEl.textContent = `×${formatNumber(d.legacyMult)}`;
-    this.prestigeLegacyNextEl.textContent = `×${formatNumber(1 + LEGACY_BONUS_PER_PRESTIGE * (this.engine.state.prestigeCount + 1))}`;
+    this.prestigeLegacyNextEl.textContent = `×${formatNumber(d.legacyMultNext)}`;
+    this.must('prestigeKeepLegacy').textContent = `+${Math.round(d.legacyBonusPerPrestige * 100)}%`;
     this.openModal('prestigeModal', this.app.querySelector<HTMLElement>('#prestigeModal [data-action="prestige-confirm"]'));
   }
 
@@ -775,6 +917,19 @@ export class UI {
 
     this.goldEl.textContent = formatNumber(Math.floor(s.gold));
     this.incomeEl.textContent = d.incomePerSec > 0 ? `+${formatRate(d.incomePerSec)}` : '0/с';
+
+    // temporary click buff pill
+    const buffOn = this.engine.buffRemaining > 0 && this.engine.buffMult > 1;
+    if (buffOn !== this.buffVisible) {
+      this.buffVisible = buffOn;
+      this.buffPill.hidden = !buffOn;
+    }
+    if (buffOn) {
+      this.buffText.textContent = `×${this.engine.buffMult} КЛИК`;
+      this.buffBar.style.width = `${clamp((this.engine.buffRemaining / Math.max(0.01, this.engine.buffTotal)) * 100, 0, 100).toFixed(1)}%`;
+      this.buffTime.textContent = `${Math.ceil(this.engine.buffRemaining)} с`;
+      this.buffPill.classList.toggle('is-low', this.engine.buffRemaining <= 5);
+    }
 
     // sound button
     this.soundIco.innerHTML = s.sound ? SVG_SOUND_ON : SVG_SOUND_OFF;
@@ -846,9 +1001,12 @@ export class UI {
   private updateTutorial(): void {
     const s = this.engine.state;
     const step = this.engine.tutorialStep();
+    const treeNode = TREE_NODE_BY_ID['horde_1'];
+    const treeCost = treeNode ? this.engine.getNodeCost(treeNode) : 10;
     const nestCost = Math.ceil(BUILDING_BY_ID.nest.baseCost * this.engine.derived.costFactor);
-    const enough = s.gold >= nestCost;
-    const key = `${step}|${step === 1 && enough ? 1 : 0}`;
+    const canTree = s.gold >= treeCost;
+    const canNest = s.gold >= nestCost;
+    const key = `${step}|${step === 1 && canTree ? 1 : 0}|${step === 2 && canNest ? 1 : 0}`;
     const el = this.tutorialEl;
     if (key !== this.lastTutorialKey) {
       this.lastTutorialKey = key;
@@ -861,24 +1019,31 @@ export class UI {
           el.innerHTML = `<span class="tut-badge">1</span><span class="tut-text"><b>Тык!</b> Нажми на дракона — он стряхнёт золотые чешуйки. Жать можно сколько угодно: дракон потерпит.</span>`;
         } else if (step === 1) {
           el.innerHTML = `<span class="tut-badge">2</span><span class="tut-text">${
-            enough
-              ? `<b>15 золота уже есть!</b> Купи «Тёплое гнездо» в Лавке — оно само начнёт добывать золото.`
-              : `Накопи 15 золота и купи <b>«Тёплое гнездо»</b> в Лавке. Оно само приносит доход.`
-          } <span class="tut-progress">Золото: <b data-tut-gold>0</b> / ${nestCost}</span></span>`;
+            canTree
+              ? `<b>${formatNumber(treeCost)} золота уже есть!</b> Открой «ДРЕВО» и купи узел «Тёплый уголок» — он откроет постройку в Лавке.`
+              : `Открой <b>«ДРЕВО»</b> и купи узел <b>«Тёплый уголок»</b> — он откроет «Тёплое гнездо» в Лавке.`
+          } <span class="tut-progress">Золото: <b data-tut-gold>0</b> / ${treeCost}</span></span>`;
         } else if (step === 2) {
-          el.innerHTML = `<span class="tut-badge">3</span><span class="tut-text"><b>Теперь в Древо!</b> Открой «ДРЕВО» и купи первый узел. Например, «Крепкий коготь» за 20 золота — клики станут вдвое сильнее.</span>`;
+          el.innerHTML = `<span class="tut-badge">3</span><span class="tut-text">${
+            canNest
+              ? `<b>Гнездо открыто!</b> Купи «Тёплое гнездо» в Лавке — оно само начнёт добывать золото.`
+              : `Гнездо открыто! Накопи ${formatNumber(nestCost)} золота и купи <b>«Тёплое гнездо»</b> в Лавке — оно само приносит доход.`
+          } <span class="tut-progress">Золото: <b data-tut-gold>0</b> / ${nestCost}</span></span>`;
         } else {
-          el.innerHTML = `<span class="tut-badge">✓</span><span class="tut-text"><b>Ты в деле!</b> Дракон растёт от общего заработка, а перерождение в разделе «Вечность» даёт звёзды на вечные улучшения.</span><button class="px-btn gold tut-btn" type="button" data-action="tut-done">ПОНЯТНО</button>`;
+          el.innerHTML = `<span class="tut-badge">✓</span><span class="tut-text"><b>Ты в деле!</b> Дракон растёт от общего заработка, а перерождение в разделе «Вечность» даёт звёзды на вечные улучшения. <button class="link-btn tut-link" type="button" data-action="help-open">Как работает оффлайн-награда?</button><button class="px-btn gold tut-btn" type="button" data-action="tut-done">ПОНЯТНО</button></span>`;
         }
       }
     }
     const goldSpan = el.querySelector<HTMLElement>('[data-tut-gold]');
-    if (goldSpan) goldSpan.textContent = formatNumber(Math.floor(Math.min(s.gold, nestCost)));
+    if (goldSpan) {
+      const target = step === 1 ? treeCost : nestCost;
+      goldSpan.textContent = formatNumber(Math.floor(Math.min(s.gold, target)));
+    }
 
     // highlights
-    this.app.querySelectorAll<HTMLElement>('.js-open-tree').forEach((btn) => btn.classList.toggle('tutorial-glow', step === 2));
-    this.must('tabShop').classList.toggle('tutorial-glow', step === 1 && this.tab !== 'shop');
-    this.panelBody.querySelectorAll<HTMLElement>('.bldg-card[data-bldg="nest"]').forEach((card) => card.classList.toggle('tutorial-glow', step === 1));
+    this.app.querySelectorAll<HTMLElement>('.js-open-tree').forEach((btn) => btn.classList.toggle('tutorial-glow', step === 1));
+    this.must('tabShop').classList.toggle('tutorial-glow', step === 2 && this.tab !== 'shop');
+    this.panelBody.querySelectorAll<HTMLElement>('.bldg-card[data-bldg="nest"]').forEach((card) => card.classList.toggle('tutorial-glow', step === 2));
   }
 
   /* ───────────────────────────── tabs & panel ─────────────────────────── */
@@ -937,7 +1102,7 @@ export class UI {
             <div class="bldg-main">
               <div class="bldg-name">${b.name}</div>
               <div class="bldg-desc">${b.desc}</div>
-              <div class="bldg-locked">Открывается в Древе: «${node?.name ?? '—'}»${node ? ` · ${formatNumber(node.cost)} золота` : ''}</div>
+              <div class="bldg-locked">Открывается в Древе: «${node?.name ?? '—'}»${node ? ` · ${formatNumber(this.engine.getNodeCost(node))} золота` : ''}</div>
             </div>
             <div class="bldg-side"><button class="px-btn tiny" type="button" data-action="open-tree">К ДРЕВУ</button></div>
           </article>`;
@@ -1012,7 +1177,7 @@ export class UI {
     const d = this.engine.derived;
     const can = d.canPrestige;
     const progress = clamp(s.totalRunGold / PRESTIGE_MIN_RUN_GOLD, 0, 1);
-    const legacy = 1 + LEGACY_BONUS_PER_PRESTIGE * s.prestigeCount;
+    const legacy = 1 + d.legacyBonusPerPrestige * s.prestigeCount;
 
     const list = ETERNALS.map((e) => {
       const lvl = s.eternal[e.id];
@@ -1041,7 +1206,7 @@ export class UI {
           <div class="eternal-legacy">Наследие: <b>×${formatNumber(legacy)}</b></div>
         </div>
         <h2 class="section-title">Перерождение</h2>
-        <p class="prestige-desc">Отпустите дракона в новую жизнь. Он забудет золото, постройки и Древо, но вернётся сильнее: <b>+${Math.round(LEGACY_BONUS_PER_PRESTIGE * 100)}% ко всему золоту</b> за каждое перерождение и звёзды на вечные улучшения.</p>
+        <p class="prestige-desc">Отпустите дракона в новую жизнь. Он забудет золото, постройки и Древо, но вернётся сильнее: <b>+${Math.round(d.legacyBonusPerPrestige * 100)}% ко всему золоту</b> за каждое перерождение и звёзды на вечные улучшения. С наследием стадии 7–11 приходят быстрее, чем в первом забеге.</p>
         <div class="prestige-reward"><span>Награда за этот забег</span><b id="prestigePreview">${can ? `+${d.starsOnPrestige} ${starWord(d.starsOnPrestige)}` : 'пока нет'}</b></div>
         <div class="bar prestige-bar" aria-hidden="true"><div class="bar-fill" id="prestigeBar" style="width:${(progress * 100).toFixed(1)}%"></div></div>
         <div class="prestige-progress" id="prestigeProgress"></div>
@@ -1050,7 +1215,7 @@ export class UI {
       </section>
       <div class="section-head"><h3 class="section-title">Вечные улучшения</h3><span class="section-sub">остаются навсегда</span></div>
       <div class="eternal-list">${list}</div>
-      <div class="hint-box">Звёзды и вечные улучшения не сбрасываются при перерождении и не зависят от сохранения золота. Каждое перерождение усиливает наследие на +20%.</div>
+      <div class="hint-box">Звёзды и вечные улучшения не сбрасываются при перерождении и не зависят от сохранения золота. Каждое перерождение усиливает наследие на +${Math.round(d.legacyBonusPerPrestige * 100)}% (улучшение «Звёздное наследие» добавляет ещё +5% за уровень).</div>
     `;
   }
 
@@ -1093,7 +1258,7 @@ export class UI {
 
   private rewardsHtml(): string {
     const d = this.engine.derived;
-    const list = ACHIEVEMENTS.map((a) => {
+    const card = (a: (typeof ACHIEVEMENTS)[number]): string => {
       const p = this.engine.getAchievementProgress(a);
       const isDone = p.done;
       const ratio = isDone ? 1 : clamp(p.current / a.target, 0, 1);
@@ -1109,6 +1274,14 @@ export class UI {
             </div>
           </div>
         </article>`;
+    };
+    const groups = ACHIEVEMENT_GROUPS.map((group) => {
+      const items = ACHIEVEMENTS.filter((a) => a.group === group);
+      if (items.length === 0) return '';
+      const done = items.filter((a) => this.engine.state.achievements[a.id]).length;
+      return `
+        <div class="section-head ach-group-head"><h3 class="section-title">${group}</h3><span class="section-sub">${done} / ${items.length}</span></div>
+        <div class="ach-list">${items.map(card).join('')}</div>`;
     }).join('');
 
     const earnedBonus = Math.round((d.achievementMult - 1) * 100);
@@ -1120,7 +1293,7 @@ export class UI {
         </div>
         <div class="rewards-bonus">+${earnedBonus}%</div>
       </section>
-      <div class="ach-list">${list}</div>
+      ${groups}
       <div class="section-head"><h3 class="section-title">Статистика</h3></div>
       <div class="stats-grid">
         <div class="stat"><span>Золото за забег</span><b data-stat="runGold">0</b></div>
@@ -1132,9 +1305,11 @@ export class UI {
         <div class="stat"><span>Узлов Древа</span><b data-stat="nodes">0</b></div>
         <div class="stat"><span>Перерождений</span><b data-stat="prestiges">0</b></div>
         <div class="stat"><span>Звёзд получено всего</span><b data-stat="totalStars">0</b></div>
+        <div class="stat"><span>Событий поймано</span><b data-stat="events">0</b></div>
+        <div class="stat"><span>Оффлайн-наград получено</span><b data-stat="offlineClaims">0</b></div>
         <div class="stat"><span>Время в игре</span><b data-stat="playTime">0 сек</b></div>
       </div>
-      <div class="hint-box">Сейчас награды дают <b>+${earnedBonus}%</b> ко всему золоту. Бонус сохраняется после перерождения и сброса прогресса не боится только вместе с наградами.</div>
+      <div class="hint-box">Сейчас награды дают <b>+${earnedBonus}%</b> ко всему золоту. Награды и их бонус сохраняются после перерождения; сброс прогресса стирает и их.</div>
     `;
   }
 
@@ -1161,6 +1336,8 @@ export class UI {
       nodes: `${d.nodesOwned} / ${NON_ROOT_NODE_COUNT}`,
       prestiges: String(s.prestigeCount),
       totalStars: String(s.totalStars),
+      events: String(s.eventsCaught),
+      offlineClaims: String(s.offlineClaims),
       playTime: formatDuration(s.playSeconds),
     };
     this.panelBody.querySelectorAll<HTMLElement>('[data-stat]').forEach((el) => {
@@ -1173,7 +1350,9 @@ export class UI {
 
   private nodePos(node: TreeNodeDef): { x: number; y: number } {
     if (node.branch === 'root') return { x: ROOT_X, y: ROOT_Y };
-    return { x: COL_X[node.branch] ?? 2, y: ROW_Y0 + Math.max(0, node.tier) * ROW_STEP };
+    const base = BRANCH_X[node.branch] ?? 8;
+    const lane = Math.max(0, Math.min(TREE_LANES - 1, node.lane ?? 0));
+    return { x: base + lane * LANE_STEP, y: ROW_Y0 + Math.max(0, node.tier) * ROW_STEP };
   }
 
   private nodeState(node: TreeNodeDef): 'owned' | 'available' | 'locked' {
@@ -1215,8 +1394,8 @@ export class UI {
     }
 
     const headers = TREE_BRANCHES.map((b) => {
-      const x = (COL_X[b.id] ?? 2) + 6;
-      return `<text class="tree-col-title" x="${x}" y="110" fill="${BRANCH_COLOR[b.id]}">${b.title.toUpperCase()}<tspan class="tree-col-note" dx="6">· ${b.note}</tspan></text>`;
+      const x = (BRANCH_X[b.id] ?? 8) + 6;
+      return `<text class="tree-col-title" x="${x}" y="${ROW_Y0 - 16}" fill="${BRANCH_COLOR[b.id]}">${b.title.toUpperCase()}<tspan class="tree-col-note" dx="6">· ${b.note}</tspan></text>`;
     }).join('');
 
     const nodes = TREE_NODES.map((node) => {
@@ -1226,7 +1405,7 @@ export class UI {
       const branchColor = BRANCH_COLOR[node.branch] ?? '#ffc83d';
       let meta: string;
       if (state === 'owned') meta = `<span class="owned-mark">${node.id === 'root' ? 'ОСНОВА' : 'КУПЛЕНО'}</span>`;
-      else if (state === 'available') meta = `<span class="coin-dot"></span>${formatNumber(node.cost)} золота`;
+      else if (state === 'available') meta = `<span class="coin-dot"></span>${formatNumber(this.engine.getNodeCost(node))} золота`;
       else {
         meta = 'ЗАКРЫТО';
       }
@@ -1242,7 +1421,7 @@ export class UI {
           data-state="${state}"
           data-afford="${afford ? 'true' : 'false'}"
           style="left:${left.toFixed(3)}%;top:${top.toFixed(3)}%;width:${w.toFixed(3)}%;height:${h.toFixed(3)}%;--branch:${branchColor}"
-          aria-label="${node.name}: ${node.desc} ${state === 'owned' ? 'Куплено' : state === 'available' ? `Цена ${node.cost}` : 'Закрыто'}"
+          aria-label="${node.name}: ${node.desc} ${state === 'owned' ? 'Куплено' : state === 'available' ? `Цена ${this.engine.getNodeCost(node)}` : 'Закрыто'}"
         >
           <span class="tree-ico"><canvas class="icon-canvas" data-icon="${node.icon}" aria-hidden="true"></canvas></span>
           <span class="tree-text">
@@ -1275,9 +1454,11 @@ export class UI {
       const node = btn.dataset.node ? TREE_NODE_BY_ID[btn.dataset.node] : undefined;
       if (!node) return;
       const state = this.nodeState(node);
-      const afford = state === 'available' && gold + 1e-6 >= node.cost;
+      const cost = this.engine.getNodeCost(node);
+      const afford = state === 'available' && gold + 1e-6 >= cost;
       btn.dataset.afford = afford ? 'true' : 'false';
       btn.dataset.state = state;
+      btn.classList.toggle('tutorial-glow', this.engine.tutorialStep() === 1 && node.id === 'horde_1');
     });
     this.treeProgressEl.textContent = `Куплено ${this.engine.derived.nodesOwned} из ${NON_ROOT_NODE_COUNT} · золота: ${formatNumber(Math.floor(gold))}`;
   }
@@ -1307,7 +1488,8 @@ export class UI {
       const missing = node.requires.find((r) => !this.engine.hasNode(r));
       tail = `Сначала купите «${missing ? TREE_NODE_BY_ID[missing]?.name ?? '—' : '—'}».`;
     } else {
-      tail = `Цена: ${formatNumber(node.cost)} золота. ${this.engine.state.gold >= node.cost ? 'Можно покупать!' : 'Пока не хватает.'}`;
+      const cost = this.engine.getNodeCost(node);
+      tail = `Цена: ${formatNumber(cost)} золота. ${this.engine.state.gold >= cost ? 'Можно покупать!' : 'Пока не хватает.'}`;
     }
     this.treeHintEl.textContent = `${node.name} — ${node.desc} ${tail}`;
   }

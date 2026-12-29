@@ -2,6 +2,11 @@ import type { StageDef } from '../game/types';
 
 export const PRESTIGE_MIN_RUN_GOLD = 1_000_000;
 
+/**
+ * Eleven stages. The first six are the classic run; stages 7–11 are reachable
+ * in a first run too, but the thresholds grow fast, so a prestige (legacy,
+ * stars, eternal upgrades, head start) is the efficient way to see them.
+ */
 export const STAGES: StageDef[] = [
   {
     id: 'egg',
@@ -51,7 +56,50 @@ export const STAGES: StageDef[] = [
     lore: 'Его чешуйки — туманности. Его долги — тоже.',
     sceneName: 'Космическая бездна',
   },
+  {
+    id: 'crystal',
+    name: 'Кристальный',
+    epithet: 'Самоцветный',
+    threshold: 50_000_000_000,
+    lore: 'Чешуя звенит, как бокалы. Соседи завидуют тихо.',
+    sceneName: 'Хрустальные пики',
+  },
+  {
+    id: 'mythic',
+    name: 'Мифический',
+    epithet: 'Легендарный',
+    threshold: 1_000_000_000_000,
+    lore: 'О нём слагают легенды. Он слагает проценты.',
+    sceneName: 'Острова мифов',
+  },
+  {
+    id: 'divine',
+    name: 'Божественный',
+    epithet: 'Сияющий',
+    threshold: 25_000_000_000_000,
+    lore: 'Его нимб — из чистого золота. Налоговая в восторге.',
+    sceneName: 'Небесный чертог',
+  },
+  {
+    id: 'chrono',
+    name: 'Хранитель времён',
+    epithet: 'Вневременной',
+    threshold: 500_000_000_000_000,
+    lore: 'Он помнит ваши первые клики. И ещё не такое припомнит.',
+    sceneName: 'Река времени',
+  },
+  {
+    id: 'primordial',
+    name: 'Первородный',
+    epithet: 'Творец',
+    threshold: 10_000_000_000_000_000,
+    lore: 'Дракон, с которого начались все остальные. И все долги.',
+    sceneName: 'Начало начал',
+  },
 ];
+
+/** Index of the last "classic" stage. Later stages are the long-term goal. */
+export const CLASSIC_LAST_STAGE = 5;
 
 export function stageIndexForGold(runGold: number): number {
   let index = 0;

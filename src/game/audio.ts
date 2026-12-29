@@ -122,6 +122,28 @@ export class SoundManager {
     this.tone(1760, 0.26, { type: 'sine', vol: 0.14, delay: 0.24 });
   }
 
+  /** Background event caught: coins get a bright clink, a click buff gets a rising fanfare. */
+  eventCatch(buff = false): void {
+    if (!this.enabled) return;
+    if (buff) {
+      this.tone(523, 0.09, { type: 'triangle', vol: 0.2 });
+      this.tone(784, 0.09, { type: 'triangle', vol: 0.2, delay: 0.06 });
+      this.tone(1047, 0.12, { type: 'square', vol: 0.14, delay: 0.12 });
+      this.tone(1568, 0.22, { type: 'sine', vol: 0.18, delay: 0.18 });
+    } else {
+      this.tone(880, 0.06, { type: 'square', vol: 0.16 });
+      this.tone(1175, 0.08, { type: 'triangle', vol: 0.2, delay: 0.05 });
+      this.tone(1760, 0.16, { type: 'triangle', vol: 0.18, delay: 0.11 });
+    }
+  }
+
+  /** A background event appeared: quiet two-note chime. */
+  eventSpawn(): void {
+    if (!this.enabled) return;
+    this.tone(1319, 0.07, { type: 'sine', vol: 0.1 });
+    this.tone(1760, 0.09, { type: 'sine', vol: 0.08, delay: 0.07 });
+  }
+
   evolve(): void {
     if (!this.enabled) return;
     const notes = [392, 523, 659, 784, 1047, 1319];

@@ -573,15 +573,366 @@ function makeMoon(): string[] {
   return g.toRows();
 }
 
+function makeMill(): string[] {
+  const w = 38;
+  const h = 34;
+  const g = new ArtGrid(w, h);
+  const cx = 19;
+  const hubX = 19;
+  const hubY = 14;
+
+  // little hill under the mill
+  g.ell(cx + 0.8, 31.6, 14, 2.6, 'd');
+  g.ell(cx, 30.8, 13, 2.2, 'g');
+
+  // tapered wooden tower
+  g.poly([[10, 31], [12.5, 18], [25.5, 18], [28, 31]], (x, y) => {
+    if (x < 13.6) return 'L';
+    if (x > 24.4) return 'b';
+    return y % 4 < 1 ? 'b' : 'B';
+  });
+  // vertical plank lines
+  for (const x of [15, 19, 23]) g.rect(x, 19, 0.8, 12, 'b');
+
+  // red roof cap
+  g.poly([[9.5, 18], [19, 9.5], [28.5, 18]], (x, y) => (x < 16 + (y - 9.5) * 0.25 ? 'R' : x > 22 ? 'r' : 'R'));
+  g.rect(9.5, 17.6, 19, 1.6, 'b');
+  g.rect(10, 17.6, 18, 0.6, 'L');
+
+  // door + window
+  g.ell(cx, 27.2, 2.6, 2.2, 'K');
+  g.rect(16.4, 27, 5.2, 4, 'K');
+  g.ell(cx, 27.2, 1.9, 1.5, 'b');
+  g.rect(17.1, 27, 3.8, 4, 'b');
+  g.set(19.6, 29.6, 'A');
+  g.rect(21.6, 21.4, 2.4, 2.8, 'E');
+  g.set(22.2, 22.6, 'F');
+
+  // four sails around the hub
+  const blades: [number, number][] = [[1, -1], [1, 1], [-1, 1], [-1, -1]];
+  for (const [dx, dy] of blades) {
+    g.line(hubX, hubY, hubX + dx * 10, hubY + dy * 10, 'K', 2.4);
+    g.line(hubX, hubY, hubX + dx * 10, hubY + dy * 10, 'b', 1.2);
+    for (let k = 4; k <= 9; k++) {
+      for (let off = 1; off <= 3; off++) {
+        const px = hubX + dx * k - dy * off;
+        const py = hubY + dy * k + dx * off;
+        g.set(px, py, off === 3 ? 'w' : k % 2 === 0 ? 'W' : 'S');
+      }
+    }
+  }
+  g.ell(hubX + 0.6, hubY + 0.7, 2.6, 2.6, 'K');
+  g.ell(hubX, hubY, 2.2, 2.2, 'a');
+  g.ell(hubX - 0.2, hubY - 0.3, 1.6, 1.6, 'A');
+  g.set(hubX - 0.8, hubY - 0.8, 'Z');
+
+  // sacks of golden flour
+  g.ell(29.6, 29.4, 3.4, 3, 'b');
+  g.ell(29.2, 28.8, 2.9, 2.5, 'L');
+  g.ell(29, 28.2, 1.6, 1.2, 'W');
+  g.set(30.6, 26.4, 'A');
+  g.set(31.6, 30.6, 'A');
+  g.set(8.6, 27.6, 'Z');
+
+  g.outline();
+  sparkle(g, 31, 11, 1, 'Z', 'W');
+  return g.toRows();
+}
+
+function makeLibrary(): string[] {
+  const w = 34;
+  const h = 44;
+  const g = new ArtGrid(w, h);
+
+  // steps
+  g.rect(3, 40, 28, 4, 'd');
+  g.rect(3, 40, 28, 1, 'D');
+  g.rect(5, 43, 24, 1, 'D');
+
+  // walls
+  g.rect(6, 24, 22, 16, 'w');
+  g.rect(6, 24, 3, 16, 'W');
+  g.rect(25, 24, 3, 16, 'D');
+  for (const y of [28, 33, 37]) g.rect(9, y, 16, 1, 'D');
+
+  // pilasters
+  for (const x of [8.4, 24.6]) {
+    g.rect(x, 24, 2, 16, 'W');
+    g.rect(x + 1.3, 24, 0.7, 16, 'D');
+    g.rect(x - 0.6, 23.4, 3.2, 1.4, 'w');
+  }
+
+  // tall glowing windows
+  for (const wx of [11.6, 20.4]) {
+    g.ell(wx, 29.6, 2.4, 2.6, 'K');
+    g.rect(wx - 2.4, 29.6, 4.8, 6.4, 'K');
+    g.ell(wx, 29.7, 1.7, 1.9, 'F');
+    g.rect(wx - 1.7, 29.7, 3.4, 5.6, 'F');
+    g.rect(wx - 0.4, 28.2, 0.8, 7, 'a');
+    g.rect(wx - 1.7, 32, 3.4, 0.7, 'a');
+    g.set(wx - 1, 29, 'W');
+  }
+
+  // door with an arch
+  g.ell(17, 37.6, 3.4, 3, 'K');
+  g.rect(13.6, 37.6, 6.8, 3, 'K');
+  g.ell(17, 37.6, 2.6, 2.2, 'b');
+  g.rect(14.4, 37.6, 5.2, 3, 'b');
+  g.rect(15.2, 37.6, 1, 3, 'L');
+  g.set(18.6, 39.2, 'A');
+
+  // pediment roof
+  g.poly([[2, 24], [17, 14], [32, 24]], (x, y) => (x < 17 - (y - 14) * 0.25 ? 'W' : x > 22 + (y - 14) * 0.2 ? 'D' : 'w'));
+  g.rect(2, 23, 30, 2, 'd');
+  g.rect(3, 23, 28, 1, 'w');
+  for (const x of [8, 13, 21, 26]) g.set(x, 22.4, 'D');
+
+  // open book on top of the pediment
+  g.poly([[9, 12.6], [16.2, 11], [16.2, 5.4], [9, 7]], (x) => (x < 10.6 ? 'w' : 'W'));
+  g.poly([[17.8, 11], [25, 12.6], [25, 7], [17.8, 5.4]], (x) => (x > 23.4 ? 'w' : 'W'));
+  g.line(17, 11.2, 17, 5.4, 'b', 1.4);
+  for (const dy of [0, 1.4, 2.8]) {
+    g.line(10.6, 9.4 + dy, 15, 8.4 + dy, 'D', 1);
+    g.line(19, 8.4 + dy, 23.4, 9.4 + dy, 'D', 1);
+  }
+  g.ell(17.4, 6.6, 2.6, 2.6, 'K');
+  g.ell(17, 6.2, 2.2, 2.2, 'a');
+  g.ell(17, 6, 1.8, 1.8, 'A');
+  g.set(16.3, 5.3, 'Z');
+
+  g.outline();
+  sparkle(g, 29, 12, 1, 'Z', 'W');
+  sparkle(g, 4, 16, 1, 'F', 'Z');
+  return g.toRows();
+}
+
+function makeObservatory(): string[] {
+  const w = 40;
+  const h = 40;
+  const g = new ArtGrid(w, h);
+
+  // hill + base
+  g.ell(20.6, 37.2, 16, 2.8, 'd');
+  g.ell(20, 36.4, 15, 2.2, 'g');
+  g.rect(9, 33, 22, 3, 'd');
+  g.rect(9, 33, 22, 1, 'D');
+
+  // round tower
+  g.rect(11, 22, 18, 11, 'D');
+  g.rect(11, 22, 4, 11, 'w');
+  g.rect(25, 22, 4, 11, 'd');
+  for (const y of [26, 30]) g.rect(12, y, 16, 1, 'd');
+
+  // arched door
+  g.ell(20, 31.6, 3.2, 2.8, 'K');
+  g.rect(16.8, 31.6, 6.4, 2.6, 'K');
+  g.ell(20, 31.6, 2.4, 2, 'p');
+  g.rect(17.6, 31.6, 4.8, 2.4, 'p');
+  g.rect(18.4, 31.6, 1, 2.4, 'P');
+  g.set(21.6, 33, 'A');
+
+  // dome with a slice cut open
+  const dome = new ArtGrid(w, h);
+  dome.ell(20.8, 22.4, 12, 9.6, 'd');
+  dome.ell(20, 21.6, 11, 8.8, 'w');
+  dome.ell(16.8, 18.6, 5.4, 4.2, 'W');
+  for (let y = 23; y < h; y++) for (let x = 0; x < w; x++) dome.set(x, y, '.');
+  // meridian ribs
+  for (const dx of [-6, 0, 6]) dome.line(20 + dx * 0.3, 13 + Math.abs(dx) * 0.2, 20 + dx, 22.4, 'D', 1);
+  g.copyFrom(dome);
+  g.rect(9, 22, 22, 1.4, 'D');
+  g.rect(10, 22, 20, 0.6, 'w');
+
+  // telescope poking out of the dome
+  g.line(18, 21, 33, 8, 'K', 5.4);
+  g.line(18, 21, 33, 8, 'a', 3.8);
+  g.line(17.2, 20, 32.2, 7, 'A', 2.4);
+  g.line(18.4, 19.8, 31.6, 9.4, 'Z', 1);
+  g.ell(33.6, 7.6, 2.8, 2.8, 'K');
+  g.ell(33.4, 7.4, 2.1, 2.1, 'c');
+  g.ell(33.2, 7.2, 1.5, 1.5, 'C');
+  g.set(32.6, 6.6, 'T');
+  // mount ring at the base of the tube
+  g.ell(18.4, 21.6, 3.4, 3.4, 'K');
+  g.ell(18.2, 21.4, 2.6, 2.6, 'a');
+  g.ell(18, 21.2, 2, 2, 'A');
+  g.set(17.4, 20.6, 'Z');
+
+  g.outline();
+  sparkle(g, 5, 8, 1, 'C', 'T');
+  sparkle(g, 10, 5, 1, 'Z', 'W');
+  sparkle(g, 36, 18, 1, 'C', 'T');
+  g.set(6, 16, 'Z');
+  g.set(37, 31, 'Z');
+  return g.toRows();
+}
+
+function makeClocktower(): string[] {
+  const w = 34;
+  const h = 60;
+  const g = new ArtGrid(w, h);
+  const cx = 17;
+
+  // base
+  g.rect(5, 55, 24, 4, 'd');
+  g.rect(5, 55, 24, 1, 'D');
+  g.rect(7, 58, 20, 1, 'D');
+
+  // stone shaft
+  g.rect(9, 24, 16, 31, 'w');
+  g.rect(9, 24, 4, 31, 'W');
+  g.rect(22, 24, 3, 31, 'D');
+  for (const y of [29, 35, 41, 47, 52]) g.rect(10, y, 14, 1, 'D');
+  for (const [x, y] of [[14, 32], [20, 38], [13, 44], [21, 49], [16, 53]] as [number, number][]) g.rect(x, y, 1, 2, 'D');
+
+  // little arched door
+  g.ell(cx, 52.6, 3.4, 3, 'K');
+  g.rect(13.6, 52.6, 6.8, 3.4, 'K');
+  g.ell(cx, 52.6, 2.6, 2.2, 'p');
+  g.rect(14.4, 52.6, 5.2, 3.4, 'p');
+  g.rect(15.2, 52.6, 1, 3.4, 'P');
+  g.set(18.6, 54.4, 'A');
+
+  // pendulum window
+  g.ell(cx, 42.6, 3.8, 4.2, 'K');
+  g.rect(13.2, 42.6, 7.6, 7, 'K');
+  g.ell(cx, 42.8, 3, 3.4, 'E');
+  g.rect(14, 42.8, 6, 6.4, 'E');
+  g.line(cx, 38.4, cx, 45.4, 'A', 1.4);
+  g.ell(cx + 0.6, 47, 2.6, 2.6, 'K');
+  g.ell(cx, 46.4, 2.1, 2.1, 'a');
+  g.ell(cx - 0.3, 46.1, 1.6, 1.6, 'A');
+  g.set(cx - 0.9, 45.4, 'Z');
+
+  // clock housing
+  g.rect(7, 11, 20, 14, 'D');
+  g.rect(7, 11, 4, 14, 'w');
+  g.rect(24, 11, 3, 14, 'd');
+  g.rect(6, 23.4, 22, 2, 'd');
+  g.rect(6, 23.4, 22, 0.8, 'w');
+
+  // big golden clock face
+  g.ell(cx + 0.7, 18.2, 7.6, 7.6, 'K');
+  g.ell(cx, 17.6, 7.2, 7.2, 'a');
+  g.ell(cx, 17.4, 6.6, 6.6, 'A');
+  g.ell(cx, 17.4, 5.6, 5.6, 'W');
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.set(cx + Math.sin(a) * 4.7, 17.4 - Math.cos(a) * 4.7, i % 3 === 0 ? 'r' : 'D');
+  }
+  g.line(cx, 17.4, cx, 13.4, 'K', 1.6);
+  g.line(cx, 17.4, cx + 3.4, 19.2, 'K', 1.6);
+  g.ell(cx, 17.4, 1.2, 1.2, 'a');
+  g.set(cx, 17, 'Z');
+
+  // pointed roof
+  g.poly([[6, 11], [cx, 2], [28, 11]], (x, y) => (x < cx - 2 ? (x < 11 ? 'R' : 'R') : x > cx + 3 ? 'r' : (x + y) % 5 === 0 ? 'R' : 'r'));
+  g.line(9, 10, cx - 1, 4, 'P', 1);
+  // spire + golden pennant
+  g.rect(cx - 0.8, 0.6, 1.6, 2.4, 'a');
+  g.set(cx, 0.4, 'A');
+  g.set(cx - 0.8, 0.8, 'Z');
+  g.poly([[cx + 0.8, 1.6], [cx + 6.4, 3], [cx + 0.8, 4.6]], 'A');
+
+  g.outline();
+  sparkle(g, 30, 15, 1, 'Z', 'W');
+  sparkle(g, 4, 7, 1, 'F', 'Z');
+  return g.toRows();
+}
+
+function makeStarport(): string[] {
+  const w = 54;
+  const h = 40;
+  const g = new ArtGrid(w, h);
+
+  // floating island underside
+  g.poly([[7, 25], [47, 25], [42, 32], [34, 35], [27, 38], [20, 35], [12, 32]], (x, y) => (x < 22 ? 'd' : x > 32 ? 'D' : (x + y) % 7 === 0 ? 'D' : 'd'));
+  // hanging crystals
+  g.poly([[14, 32], [16.5, 38.5], [19, 32]], 'C');
+  g.line(16.5, 33, 16.5, 38, 'T', 1);
+  g.poly([[37, 31], [39.5, 37.5], [42, 31]], 'M');
+  g.line(39.5, 32, 39.5, 37, 'T', 1);
+  g.set(24, 35, 'C');
+  g.set(24, 36, 'C');
+
+  // thrusters glowing under the rock
+  for (const tx of [11.5, 44.5]) {
+    g.rect(tx - 1.6, 30.5, 3.2, 2.6, 'D');
+    g.ell(tx, 34.6, 1.8, 2.6, 'O');
+    g.ell(tx, 35, 1, 1.7, 'F');
+    g.set(tx, 37, 'Z');
+  }
+
+  // deck
+  g.ell(27.6, 25.2, 23, 5, 'K');
+  g.ell(27, 24.4, 22.4, 4.4, 'd');
+  g.ell(27, 23.6, 21.6, 3.6, 'D');
+  g.ell(25, 22.8, 16, 2.2, 'w');
+  for (const x of [7, 12, 18, 27, 36, 42, 47]) g.set(x, 26.2, 'A');
+
+  // control tower (left)
+  g.rect(12, 12, 9, 11, 'w');
+  g.rect(12, 12, 2.4, 11, 'W');
+  g.rect(18.6, 12, 2.4, 11, 'D');
+  g.ell(16.8, 11.6, 5.4, 4, 'K');
+  g.ell(16.4, 11.2, 4.8, 3.4, 'c');
+  g.ell(16, 10.6, 3.6, 2.4, 'C');
+  g.ell(15, 9.8, 1.6, 1.2, 'T');
+  g.rect(14, 16, 4.4, 3.2, 'K');
+  g.rect(14.5, 16.5, 3.4, 2.2, 'C');
+  g.set(15, 17, 'W');
+  g.rect(12, 22, 9, 1.4, 'a');
+  g.rect(12.4, 22, 8.2, 0.6, 'A');
+  // antenna
+  g.line(17, 8, 17, 3.4, 'w', 1.2);
+  g.ell(17.4, 2.8, 1.6, 1.6, 'K');
+  g.ell(17, 2.6, 1.1, 1.1, 'R');
+  g.set(16.6, 2.2, 'Z');
+
+  // rocket docked on the right
+  g.rect(35, 10, 7, 12, 'w');
+  g.rect(35, 10, 2, 12, 'W');
+  g.rect(40.4, 10, 1.6, 12, 'D');
+  g.poly([[35, 10], [38.5, 3.4], [42, 10]], (x) => (x < 38.5 ? 'R' : 'r'));
+  g.set(37.6, 5.4, 'P');
+  g.rect(35, 13, 7, 1.6, 'a');
+  g.rect(35, 13, 7, 0.6, 'A');
+  g.ell(38.8, 16.6, 2.2, 2.2, 'K');
+  g.ell(38.6, 16.4, 1.6, 1.6, 'c');
+  g.ell(38.4, 16.2, 1, 1, 'C');
+  g.set(38, 15.8, 'T');
+  g.poly([[35, 17.4], [32.4, 23], [35, 22.4]], 'A');
+  g.poly([[42, 17.4], [44.6, 23], [42, 22.4]], 'a');
+  g.rect(35, 22, 7, 1.2, 'a');
+  // docking arm
+  g.line(21, 21.4, 35, 20.4, 'K', 2.2);
+  g.line(21, 21.2, 35, 20.2, 'A', 1);
+  g.ell(28.4, 20.8, 1.8, 1.8, 'a');
+  g.set(28, 20.4, 'Z');
+
+  g.outline();
+  sparkle(g, 4, 10, 1, 'C', 'T');
+  sparkle(g, 49, 12, 1, 'Z', 'W');
+  sparkle(g, 29, 6, 1, 'M', 'T');
+  g.set(9, 18, 'C');
+  g.set(48, 20, 'Z');
+  return g.toRows();
+}
+
 const BUILDING_GENERATORS: Record<BuildingId, () => string[]> = {
   nest: makeNest,
   gnomes: makeGnomes,
+  mill: makeMill,
   forge: makeForge,
   alchemy: makeAlchemy,
+  library: makeLibrary,
   airship: makeAirship,
   volcano: makeVolcano,
+  observatory: makeObservatory,
   tax: makeTax,
+  clocktower: makeClocktower,
   moon: makeMoon,
+  starport: makeStarport,
 };
 
 const buildingRows = new Map<BuildingId, string[]>();

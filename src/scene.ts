@@ -1,6 +1,7 @@
 import { BUILDINGS } from './data/buildings';
 import { STAGES } from './data/stages';
-import type { BuildingId, ClickResult } from './game/types';
+import { EVENTS, EVENT_AVG_INTERVAL, EVENT_MIN_INTERVAL } from './data/events';
+import type { BuildingId, CatchResult, ClickResult, EventDef, EventKind } from './game/types';
 import { getBuildingCanvas } from './art/buildings';
 import { getDragonCanvas } from './art/dragons';
 import { clamp, formatNumber } from './game/format';
@@ -45,7 +46,18 @@ function badgeCount(n: number): string {
 
 /* ───────────────────────────── scene themes ─────────────────────────────── */
 
-type WeatherKind = 'petals' | 'leaves' | 'gold' | 'embers' | 'fireflies' | 'stardust';
+type WeatherKind =
+  | 'petals'
+  | 'leaves'
+  | 'gold'
+  | 'embers'
+  | 'fireflies'
+  | 'stardust'
+  | 'crystals'
+  | 'feathers'
+  | 'motes'
+  | 'runes'
+  | 'golddust';
 
 interface SceneTheme {
   sky: string[];
@@ -112,8 +124,59 @@ const THEMES: SceneTheme[] = [
     cloudAlpha: 0,
     weather: 'stardust',
   },
+  {
+    // 6 — crystal
+    sky: ['#071a33', '#0c2c4d', '#12425f', '#196078', '#2a8a94', '#63c7bd', '#b8f2e6'],
+    far: ['#1d4d6b', '#2c6e8c'],
+    near: ['#123650', '#1e5570'],
+    ground: ['#9fe8e0', '#4fa9ae', '#256478'],
+    cloud: ['#b8e8ff', '#6fa8cc'],
+    cloudAlpha: 0.6,
+    weather: 'crystals',
+  },
+  {
+    // 7 — mythic
+    sky: ['#1a0b3d', '#33125e', '#5b1e86', '#8f2e9e', '#c84a9a', '#f07a8e', '#ffc27a'],
+    far: ['#3a1a6b', '#5b2b8c'],
+    near: ['#251247', '#3d1f63'],
+    ground: ['#c36bd9', '#6b3a9a', '#35205e'],
+    cloud: ['#ff9ad6', '#8a4bb8'],
+    cloudAlpha: 0.8,
+    weather: 'feathers',
+  },
+  {
+    // 8 — divine
+    sky: ['#3a7fd0', '#5ca0e6', '#86c2f2', '#b8e0fa', '#e4f4ff', '#fff4cf', '#ffe29a'],
+    far: ['#f0d69a', '#ffeec2'],
+    near: ['#e8b660', '#ffd98a'],
+    ground: ['#fff1c2', '#f0cf8a', '#b8904f'],
+    cloud: ['#ffffff', '#ffe8b8'],
+    cloudAlpha: 0.95,
+    weather: 'motes',
+  },
+  {
+    // 9 — chrono
+    sky: ['#05061f', '#0a0d36', '#111a52', '#1b2c72', '#28428f', '#3b5fae', '#5a7fc9'],
+    far: ['#141a4a', '#202a66'],
+    near: ['#0c1033', '#182150'],
+    ground: ['#6f7fe0', '#343f9c', '#1a1f5c'],
+    cloud: ['#3b4f9e', '#233468'],
+    cloudAlpha: 0.45,
+    weather: 'runes',
+  },
+  {
+    // 10 — primordial
+    sky: ['#07031a', '#12062e', '#260b47', '#47125e', '#7a1e6b', '#c24a5a', '#ff9a4a', '#ffd66b'],
+    far: ['#2a1048', '#4a1c62'],
+    near: ['#170a30', '#2a1448'],
+    ground: ['#ffd98a', '#c97a4a', '#5a2a4a'],
+    cloud: ['#ff9a6a', '#7a2a6a'],
+    cloudAlpha: 0.35,
+    weather: 'golddust',
+  },
 ];
 
+const STARS_STAGES: ReadonlySet<number> = new Set([4, 5, 6, 7, 9, 10]);
 const WEATHER_COLORS: Record<WeatherKind, string[]> = {
   petals: ['#ffd1dc', '#ffe7b8', '#ffffff', '#ffb7d1'],
   leaves: ['#e8ff9c', '#b7f0a0', '#fff3a8', '#8fe0a0'],
@@ -121,6 +184,11 @@ const WEATHER_COLORS: Record<WeatherKind, string[]> = {
   embers: ['#ffb347', '#ff6b3d', '#ffe066', '#ff8f4a'],
   fireflies: ['#c8ff6b', '#7af7e2', '#ffe066', '#b7ff8a'],
   stardust: ['#7af7e2', '#ff9de2', '#fff29a', '#9d8cff', '#ffffff'],
+  crystals: ['#bffcff', '#7af7e2', '#ffffff', '#d8b4ff'],
+  feathers: ['#ffe08a', '#ffb3d1', '#fff3c4', '#d77df2'],
+  motes: ['#fff3a8', '#ffe36b', '#ffffff', '#ffd23f'],
+  runes: ['#7af7e2', '#f0d08a', '#b39bff', '#ffffff'],
+  golddust: ['#ffd23f', '#fff3a8', '#ff8fd8', '#7af7e2', '#ffffff'],
 };
 
 /* ───────────────────────────── layout tables ────────────────────────────── */
@@ -136,17 +204,28 @@ const SLOTS: Record<BuildingId, BuildingSlot> = {
   forge: { side: -1, fx: 0.62, dy: -0.015 },
   gnomes: { side: -1, fx: 0.82, dy: 0.022 },
   nest: { side: -1, fx: 0.46, dy: 0.026 },
+  mill: { side: -1, fx: 0.86, dy: 0.15 },
+  observatory: { side: -1, fx: 0.58, dy: 0.205 },
   volcano: { side: 1, fx: 0.95, dy: -0.02 },
   tax: { side: 1, fx: 0.58, dy: 0.022 },
+  library: { side: 1, fx: 0.85, dy: 0.135 },
+  clocktower: { side: 1, fx: 0.4, dy: -0.085 },
   airship: { side: 1, fx: 0.66, dy: -0.18 },
   moon: { side: 1, fx: 0.9, dy: -0.33 },
+  starport: { side: -1, fx: 0.62, dy: -0.3 },
 };
 
-const BACK_ORDER: BuildingId[] = ['alchemy', 'forge', 'volcano', 'moon', 'airship'];
-const FRONT_ORDER: BuildingId[] = ['gnomes', 'nest', 'tax'];
+const BACK_ORDER: BuildingId[] = ['alchemy', 'forge', 'clocktower', 'volcano', 'starport', 'moon', 'airship'];
+const FRONT_ORDER: BuildingId[] = ['gnomes', 'nest', 'tax', 'mill', 'library', 'observatory'];
+const AIRBORNE: ReadonlySet<BuildingId> = new Set(['airship', 'moon', 'starport']);
 
-const HOARD_HALF: number[] = [0, 16, 27, 38, 50, 62];
-const HOARD_HEIGHT: number[] = [0, 8, 11, 15, 19, 23];
+const HOARD_HALF: number[] = [0, 16, 27, 38, 50, 62, 66, 70, 74, 78, 82];
+const HOARD_HEIGHT: number[] = [0, 8, 11, 15, 19, 23, 25, 27, 29, 31, 33];
+
+/** Stages whose dragon hovers above the ground. */
+const HOVER_STAGES: ReadonlySet<number> = new Set([5, 8, 9, 10]);
+const DRAGON_SHADOW_W: number[] = [15, 16, 22, 31, 38, 40, 46, 52, 58, 64, 70];
+const DRAGON_BOB: number[] = [1, 2, 2, 2, 2, 3, 2, 2, 3, 3, 3];
 
 /* ───────────────────────────── particles ────────────────────────────────── */
 
@@ -224,7 +303,38 @@ function makeLayout(): Layout {
 
 export interface SceneHooks {
   onCrit: () => void;
+  onEventSpawn: (def: EventDef) => void;
+  onEventCatch: (result: CatchResult) => void;
 }
+
+/** One flying / crawling background event that can be clicked. */
+interface SceneEvent {
+  def: EventDef;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dir: 1 | -1;
+  age: number;
+  life: number;
+  phase: number;
+  kind: 'sky' | 'ground' | 'loop' | 'meteor' | 'rise';
+  baseY: number;
+  amp: number;
+  trailTimer: number;
+}
+
+const EVENT_HIT_RADIUS: Record<EventKind, number> = {
+  bird: 9,
+  beetle: 9,
+  firefly: 9,
+  meteor: 10,
+  spirit: 11,
+  wishstar: 11,
+};
+
+/** Seconds before the first event of a fresh session. */
+const FIRST_EVENT_DELAY = 11;
 
 /* ───────────────────────────── the scene ────────────────────────────────── */
 
@@ -256,6 +366,10 @@ export class Scene {
   private pointerY = 0;
   private idleCoinTimer = 0.4;
   private started = false;
+
+  private events: SceneEvent[] = [];
+  private eventTimer = FIRST_EVENT_DELAY;
+  private hoverEvent: SceneEvent | null = null;
 
   constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, engine: GameEngine, audio: SoundManager, hooks: SceneHooks) {
     this.canvas = canvas;
@@ -351,13 +465,31 @@ export class Scene {
     return x >= r.x - padX && x <= r.x + r.w + padX && y >= r.y - padY && y <= r.y + r.h + padY;
   }
 
+  private eventAt(x: number, y: number): SceneEvent | null {
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const ev = this.events[i];
+      const r = EVENT_HIT_RADIUS[ev.def.id] + 4;
+      const dx = x - ev.x;
+      const dy = y - ev.y;
+      if (dx * dx + dy * dy <= r * r) return ev;
+    }
+    return null;
+  }
+
   private onPointerDown = (e: PointerEvent): void => {
     if (e.button !== undefined && e.button !== 0) return;
     const { x, y } = this.toWorld(e);
+    this.audio.unlock();
+    const ev = this.eventAt(x, y);
+    if (ev && !this.hitsDragon(x, y)) {
+      e.preventDefault();
+      this.canvas.focus({ preventScroll: true });
+      this.catchEvent(ev);
+      return;
+    }
     if (!this.hitsDragon(x, y)) return;
     e.preventDefault();
     this.canvas.focus({ preventScroll: true });
-    this.audio.unlock();
     const res = this.engine.clickDragon();
     this.handleClickFeedback(res, x, y);
     // A real user gesture is a good moment to wake the audio context for later
@@ -371,14 +503,16 @@ export class Scene {
     this.pointerX = x;
     this.pointerY = y;
     const inside = this.hitsDragon(x, y);
+    this.hoverEvent = inside ? null : this.eventAt(x, y);
     if (inside !== this.hover) {
       this.hover = inside;
-      this.canvas.style.cursor = inside ? 'pointer' : 'default';
     }
+    this.canvas.style.cursor = inside || this.hoverEvent ? 'pointer' : 'default';
   };
 
   private onPointerLeave = (): void => {
     this.hover = false;
+    this.hoverEvent = null;
     this.canvas.style.cursor = 'default';
   };
 
@@ -449,18 +583,23 @@ export class Scene {
       }
     }
 
-    const text = res.crit ? `КРИТ! +${formatNumber(res.amount)}` : `+${formatNumber(res.amount)}`;
+    const text = res.crit
+      ? `КРИТ!${res.echo ? ' ЭХО!' : ''} +${formatNumber(res.amount)}`
+      : res.echo
+        ? `ЭХО! +${formatNumber(res.amount)}`
+        : `+${formatNumber(res.amount)}`;
+    const life = res.crit ? 1.15 : res.echo ? 1.05 : 0.95;
     this.floaters.push({
       x: ox + (Math.random() - 0.5) * 8,
       y: oy - r.h * 0.16,
       vy: res.crit ? -42 : -36,
       gravity: 24,
-      life: res.crit ? 1.15 : 0.95,
-      maxLife: res.crit ? 1.15 : 0.95,
+      life,
+      maxLife: life,
       text,
-      color: res.crit ? '#ffe36b' : '#fff3a8',
-      size: res.crit ? 16 : 12,
-      crit: res.crit,
+      color: res.crit ? '#ffe36b' : res.echo ? '#9df7ff' : '#fff3a8',
+      size: res.crit ? 16 : res.echo ? 14 : 12,
+      crit: res.crit || !!res.echo,
     });
   }
 
@@ -542,6 +681,9 @@ export class Scene {
     const L = this.layout;
     this.flash = 1;
     this.flashColor = '#c9b8ff';
+    this.events = [];
+    this.hoverEvent = null;
+    this.eventTimer = FIRST_EVENT_DELAY;
     for (let i = 0; i < 64; i++) {
       this.particles.push({
         kind: Math.random() < 0.65 ? 'star' : 'spark',
@@ -579,6 +721,228 @@ export class Scene {
         bounceY: L.dragonBaseY + 4 + Math.random() * 14,
         bounces: 0,
       });
+    }
+  }
+
+  /* ───────────────────────────── background events ─────────────────────── */
+
+  private nextEventDelay(): number {
+    const freq = Math.max(0.1, this.engine.derived.eventFreqMult);
+    const base = EVENT_AVG_INTERVAL * (0.65 + Math.random() * 0.7);
+    return Math.max(EVENT_MIN_INTERVAL, base / freq);
+  }
+
+  private spawnEvent(): void {
+    const L = this.layout;
+    const total = EVENTS.reduce((n, e) => n + e.weight, 0);
+    let roll = Math.random() * total;
+    let def = EVENTS[0];
+    for (const e of EVENTS) {
+      roll -= e.weight;
+      if (roll <= 0) {
+        def = e;
+        break;
+      }
+    }
+    const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+    const phase = Math.random() * Math.PI * 2;
+    const skyMin = 13;
+    const skyMax = Math.max(skyMin + 8, Math.round(L.horizon * 0.36));
+    let ev: SceneEvent;
+    if (def.id === 'beetle') {
+      const x0 = dir > 0 ? -12 : L.W + 12;
+      const baseY = Math.round(L.horizon + L.H * (0.29 + Math.random() * 0.05));
+      const speed = 11 + Math.random() * 5;
+      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 30) / speed, phase, kind: 'ground', baseY, amp: 1.5, trailTimer: 0 };
+    } else if (def.id === 'meteor') {
+      const dirX: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+      ev = { def, x: dirX > 0 ? L.W * 0.12 : L.W * 0.88, y: -8, vx: dirX * (36 + Math.random() * 14), vy: 26 + Math.random() * 10, dir: dirX, age: 0, life: 5.6, phase, kind: 'meteor', baseY: 0, amp: 0, trailTimer: 0 };
+    } else if (def.id === 'wishstar') {
+      const x0 = dir > 0 ? -12 : L.W + 12;
+      const speed = 24 + Math.random() * 8;
+      const baseY = Math.round(L.horizon * 0.44);
+      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 30) / speed, phase, kind: 'rise', baseY, amp: Math.round(L.horizon * 0.3), trailTimer: 0 };
+    } else if (def.id === 'firefly' || def.id === 'spirit') {
+      const x0 = dir > 0 ? L.W * 0.05 : L.W * 0.95;
+      const baseY = skyMin + 6 + Math.random() * Math.max(1, skyMax - skyMin - 12);
+      const speed = def.id === 'spirit' ? 9 + Math.random() * 4 : 7 + Math.random() * 4;
+      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: 20 + Math.random() * 6, phase, kind: 'loop', baseY, amp: def.id === 'spirit' ? 13 : 8, trailTimer: 0 };
+    } else {
+      // bird: straight flight across the sky with a gentle wave
+      const x0 = dir > 0 ? -14 : L.W + 14;
+      const baseY = skyMin + 4 + Math.random() * Math.max(1, skyMax - skyMin - 10);
+      const speed = 26 + Math.random() * 12;
+      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 34) / speed, phase, kind: 'sky', baseY, amp: 4 + Math.random() * 3, trailTimer: 0 };
+    }
+    this.events.push(ev);
+    this.hooks.onEventSpawn(def);
+  }
+
+  private catchEvent(ev: SceneEvent): void {
+    const idx = this.events.indexOf(ev);
+    if (idx >= 0) this.events.splice(idx, 1);
+    if (this.hoverEvent === ev) this.hoverEvent = null;
+    const res = this.engine.catchEvent(ev.def.id);
+    if (!res.ok) return;
+    this.hooks.onEventCatch(res);
+    this.flash = Math.max(this.flash, 0.2);
+    this.flashColor = res.gold ? '#ffe08a' : '#9df7ff';
+    if (res.gold) {
+      this.spawnCoinBurst(ev.x, ev.y, 16, true);
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 30 + Math.random() * 70;
+        this.particles.push({
+          kind: Math.random() < 0.4 ? 'star' : 'spark',
+          x: ev.x + (Math.random() - 0.5) * 8,
+          y: ev.y + (Math.random() - 0.5) * 8,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 16,
+          gravity: 60,
+          life: 0.4 + Math.random() * 0.4,
+          maxLife: 0.8,
+          size: Math.random() < 0.4 ? 2 : 1,
+          color: ['#fff08a', '#ffc83d', '#fff3d6', '#ff9b3d'][Math.floor(Math.random() * 4)],
+          phase: Math.random() * 10,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      this.floaters.push({
+        x: ev.x,
+        y: ev.y - 10,
+        vy: -34,
+        gravity: 22,
+        life: 1.25,
+        maxLife: 1.25,
+        text: `+${formatNumber(res.gold)}`,
+        color: '#ffe36b',
+        size: 15,
+        crit: true,
+      });
+    } else {
+      for (let i = 0; i < 18; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 26 + Math.random() * 70;
+        this.particles.push({
+          kind: Math.random() < 0.5 ? 'star' : 'spark',
+          x: ev.x + (Math.random() - 0.5) * 8,
+          y: ev.y + (Math.random() - 0.5) * 8,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 20,
+          gravity: 40,
+          life: 0.5 + Math.random() * 0.5,
+          maxLife: 1,
+          size: Math.random() < 0.5 ? 2 : 1,
+          color: ['#9df7ff', '#7af7e2', '#ffe36b', '#ffffff'][Math.floor(Math.random() * 4)],
+          phase: Math.random() * 10,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      this.floaters.push({
+        x: ev.x,
+        y: ev.y - 10,
+        vy: -30,
+        gravity: 18,
+        life: 1.4,
+        maxLife: 1.4,
+        text: `×${res.buffMult} КЛИК! ${Math.round(res.buffSeconds ?? 0)} с`,
+        color: '#9df7ff',
+        size: 13,
+        crit: true,
+      });
+    }
+    this.particles.push({
+      kind: 'ring',
+      x: ev.x,
+      y: ev.y,
+      vx: 0,
+      vy: 0,
+      gravity: 0,
+      life: 0.45,
+      maxLife: 0.45,
+      size: 62,
+      color: res.gold ? '#ffe36b' : '#9df7ff',
+      phase: 0,
+      bounceY: 0,
+      bounces: 0,
+    });
+    this.eventTimer = this.nextEventDelay();
+  }
+
+  private updateEvents(dt: number): void {
+    const L = this.layout;
+    if (this.engine.offlineOffer) return;
+    for (let i = this.events.length - 1; i >= 0; i--) {
+      const ev = this.events[i];
+      ev.age += dt;
+      ev.life -= dt;
+      if (ev.kind === 'meteor') {
+        ev.x += ev.vx * dt;
+        ev.y += ev.vy * dt;
+        ev.trailTimer -= dt;
+        if (ev.trailTimer <= 0) {
+          ev.trailTimer = 0.045;
+          this.particles.push({
+            kind: Math.random() < 0.4 ? 'star' : 'spark',
+            x: ev.x + (Math.random() - 0.5) * 3,
+            y: ev.y + (Math.random() - 0.5) * 3,
+            vx: -ev.vx * 0.12 + (Math.random() - 0.5) * 10,
+            vy: -ev.vy * 0.12,
+            gravity: -8,
+            life: 0.35 + Math.random() * 0.3,
+            maxLife: 0.65,
+            size: Math.random() < 0.4 ? 2 : 1,
+            color: ['#ffe36b', '#ff9b3d', '#ff6b3d', '#fff3d6'][Math.floor(Math.random() * 4)],
+            phase: 0,
+            bounceY: 0,
+            bounces: 0,
+          });
+        }
+      } else {
+        ev.x += ev.vx * dt;
+        if (ev.kind === 'sky') ev.y = ev.baseY + Math.sin(ev.age * 3 + ev.phase) * ev.amp;
+        else if (ev.kind === 'ground') ev.y = ev.baseY + Math.sin(ev.age * 7 + ev.phase) * ev.amp;
+        else if (ev.kind === 'loop') ev.y = ev.baseY + Math.sin(ev.age * 1.25 + ev.phase) * ev.amp;
+        else ev.y = ev.baseY - Math.sin(clamp(ev.age / Math.max(0.1, ev.life + ev.age), 0, 1) * Math.PI) * ev.amp;
+      }
+      const trailKind = ev.def.id === 'firefly' || ev.def.id === 'wishstar' || ev.def.id === 'spirit';
+      if (trailKind && Math.random() < dt * 7) {
+        this.particles.push({
+          kind: 'spark',
+          x: ev.x + (Math.random() - 0.5) * 6,
+          y: ev.y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 8,
+          vy: 4 + Math.random() * 8,
+          gravity: 0,
+          life: 0.35 + Math.random() * 0.3,
+          maxLife: 0.65,
+          size: 1,
+          color: ev.def.id === 'firefly' ? '#c8ff6b' : ev.def.id === 'spirit' ? '#c9b8ff' : '#ffe36b',
+          phase: 0,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      const out = ev.x < -18 || ev.x > L.W + 18 || ev.y > L.H + 6 || (ev.kind === 'meteor' && ev.y > L.horizon * 0.86);
+      if (ev.life <= 0 || out) {
+        this.events.splice(i, 1);
+        if (this.hoverEvent === ev) this.hoverEvent = null;
+        this.eventTimer = this.nextEventDelay();
+      }
+    }
+    if (this.events.length === 0) {
+      this.eventTimer -= dt;
+    }
+    if (this.events.length === 0 && this.eventTimer <= 0) {
+      const step = this.engine.tutorialStep();
+      const allowed = step === -1 || step === 3;
+      if (allowed && this.engine.state.playSeconds > 8) {
+        this.spawnEvent();
+      } else {
+        this.eventTimer = 2;
+      }
     }
   }
 
@@ -661,12 +1025,15 @@ export class Scene {
         });
       }
     }
+
+    this.updateEvents(dt);
   }
 
   private resetAmbient(kind: WeatherKind): void {
     const L = this.layout;
     const colors = WEATHER_COLORS[kind];
-    const count = kind === 'stardust' ? 34 : kind === 'fireflies' ? 18 : kind === 'embers' ? 22 : 16;
+    const count =
+      kind === 'stardust' || kind === 'golddust' ? 34 : kind === 'runes' ? 24 : kind === 'motes' ? 22 : kind === 'fireflies' || kind === 'crystals' ? 18 : kind === 'embers' ? 22 : 16;
     this.ambient = [];
     for (let i = 0; i < count; i++) {
       this.ambient.push({
@@ -685,19 +1052,21 @@ export class Scene {
     const kind = this.ambientTheme.weather;
     const L = this.layout;
     for (const p of this.ambient) {
-      if (kind === 'petals' || kind === 'leaves' || kind === 'gold') {
-        const speed = kind === 'petals' ? 12 : kind === 'leaves' ? 15 : 18;
+      if (kind === 'petals' || kind === 'leaves' || kind === 'gold' || kind === 'crystals' || kind === 'feathers') {
+        const speed = kind === 'petals' ? 12 : kind === 'leaves' ? 15 : kind === 'gold' ? 18 : kind === 'crystals' ? 15 : 11;
         p.y += (speed + p.size * 5) * dt;
-        p.x += (kind === 'petals' ? -8 : kind === 'leaves' ? 9 : -12) * dt + Math.sin(this.time * 1.3 + p.phase) * 9 * dt;
+        const drift = kind === 'petals' || kind === 'gold' ? -8 : kind === 'leaves' || kind === 'feathers' ? 9 : -3;
+        p.x += drift * dt + Math.sin(this.time * 1.3 + p.phase) * (kind === 'feathers' ? 14 : 9) * dt;
         if (p.y > L.groundY + L.H * 0.12) {
           p.y = -4;
           p.x = Math.random() * L.W;
         }
         if (p.x < -4) p.x = L.W + 4;
         if (p.x > L.W + 4) p.x = -4;
-      } else if (kind === 'embers') {
-        p.y -= (12 + p.size * 6 + Math.sin(this.time + p.phase) * 3) * dt;
-        p.x += Math.sin(this.time * 0.9 + p.phase) * 8 * dt - 4 * dt;
+      } else if (kind === 'embers' || kind === 'motes') {
+        const rise = kind === 'motes' ? 7 : 12;
+        p.y -= (rise + p.size * (kind === 'motes' ? 3 : 6) + Math.sin(this.time + p.phase) * 3) * dt;
+        p.x += Math.sin(this.time * 0.9 + p.phase) * 8 * dt - (kind === 'motes' ? 1 : 4) * dt;
         if (p.y < -4) {
           p.y = L.groundY + 20 + Math.random() * (L.H - L.groundY - 30);
           p.x = Math.random() * L.W;
@@ -734,6 +1103,7 @@ export class Scene {
 
     this.drawBackground(g, L, stage, theme, t);
     this.drawBuildingLayer(g, BACK_ORDER, t);
+    this.drawEvents(g, t);
     this.drawHoard(g, L, stage, t);
     this.drawDragonShadow(g, L, stage);
     this.drawDragon(g, L, stage, t);
@@ -742,11 +1112,175 @@ export class Scene {
     this.drawAmbient(g, stage);
     this.drawTutorialPointer(g, t);
     this.drawFloaters(g);
+    this.drawEventTooltip(g);
     this.drawFlash(g, L);
 
     // touch devices: no sticky hover highlight
     void this.pointerX;
     void this.pointerY;
+  }
+
+  /* ── background events drawing ──────────────────────────────────────── */
+
+  private drawEvents(g: CanvasRenderingContext2D, t: number): void {
+    for (const ev of this.events) this.drawEvent(g, ev, t);
+  }
+
+  private drawEvent(g: CanvasRenderingContext2D, ev: SceneEvent, t: number): void {
+    const px = (x: number, y: number, ww: number, hh: number, color: string, alpha = 1): void => {
+      if (alpha <= 0) return;
+      const prev = g.globalAlpha;
+      g.globalAlpha = prev * alpha;
+      g.fillStyle = color;
+      g.fillRect(Math.round(x), Math.round(y), ww, hh);
+      g.globalAlpha = prev;
+    };
+    const x = ev.x;
+    const y = ev.y;
+    const d = ev.dir;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5 + ev.phase);
+
+    // soft pulsing halo so events are easy to notice
+    g.save();
+    g.globalAlpha = 0.1 + pulse * 0.1;
+    g.fillStyle = ev.def.effect === 'buff' ? '#9df7ff' : '#ffe36b';
+    g.fillRect(Math.round(x) - 11, Math.round(y) - 11, 22, 22);
+    g.restore();
+
+    if (ev.def.id === 'bird') {
+      const flap = Math.sin(t * 13 + ev.phase) > 0;
+      px(x - d * 6, y, 2, 1, '#c47a1f');
+      px(x - d * 5, y - 1, 1, 1, '#ffc83d');
+      px(x - 3, y - 1, 6, 3, '#ffc83d');
+      px(x - 3, y - 1, 5, 1, '#fff08a');
+      px(x - 1, y + 2, 3, 1, '#c47a1f');
+      const hx = x + d * 3 - (d < 0 ? 2 : 0);
+      px(hx, y - 3, 2, 3, '#ffd23f');
+      px(hx + (d > 0 ? 2 : -2), y - 1, 2, 1, '#ff9b3d');
+      px(hx + (d > 0 ? 0.4 : 1), y - 2, 1, 1, '#1b1229');
+      if (flap) {
+        px(x - 2, y - 5, 4, 3, '#fff3a8');
+        px(x - 3, y - 7, 3, 2, '#ffd23f');
+        px(x - 2, y - 5, 1, 1, '#ffffff');
+      } else {
+        px(x - 2, y + 1, 4, 2, '#fff3a8');
+        px(x - 1, y + 3, 3, 1, '#ffd23f');
+      }
+      if (pulse > 0.6) px(x + 5, y - 6, 1, 1, '#ffffff');
+    } else if (ev.def.id === 'beetle') {
+      const leg = Math.floor(t * 10 + ev.phase) % 2;
+      for (const lx of [-4, -1, 2]) {
+        px(x + lx, y + 3, 1, 1, '#1b1229');
+        px(x + lx + (leg ? 1 : -1), y + 4, 1, 1, '#1b1229');
+      }
+      px(x + d * 5, y - 3, 1, 2, '#c47a1f');
+      px(x + d * 6, y - 4, 1, 1, '#ffc83d');
+      px(x - 5, y - 2, 10, 5, '#1b1229');
+      px(x - 4, y - 1, 8, 4, '#ffc83d');
+      px(x - 3, y - 1, 6, 1, '#fff08a');
+      px(x - 1, y, 1, 2, '#c47a1f');
+      px(x + 2, y, 1, 1, '#c47a1f');
+      px(x + d * 4 - (d < 0 ? 2 : 0), y - 1, 2, 3, '#c47a1f');
+      px(x + d * 4 - (d < 0 ? 2 : 0), y - 1, 1, 1, '#ffe36b');
+      if (pulse > 0.5) px(x - 2, y - 3, 1, 1, '#ffffff');
+    } else if (ev.def.id === 'firefly') {
+      const glow = 0.3 + 0.3 * pulse;
+      g.save();
+      g.globalAlpha = glow;
+      g.fillStyle = '#e8ff9c';
+      g.fillRect(Math.round(x) - 5, Math.round(y) - 5, 10, 10);
+      g.globalAlpha = glow * 0.8;
+      g.fillRect(Math.round(x) - 8, Math.round(y) - 2, 16, 4);
+      g.fillRect(Math.round(x) - 2, Math.round(y) - 8, 4, 16);
+      g.restore();
+      const wingUp = Math.sin(t * 24 + ev.phase) > 0;
+      px(x - 2, y - 1, 5, 4, '#ffe36b');
+      px(x - 1, y, 3, 2, '#fffbe0');
+      px(x, y + 1, 1, 1, '#ffffff');
+      if (wingUp) {
+        px(x - 3, y - 3, 2, 2, '#ffffff', 0.85);
+        px(x + 2, y - 3, 2, 2, '#ffffff', 0.85);
+      } else {
+        px(x - 4, y, 2, 1, '#ffffff', 0.85);
+        px(x + 3, y, 2, 1, '#ffffff', 0.85);
+      }
+      px(x - 1, y + 3, 1, 1, '#c8ff6b');
+    } else if (ev.def.id === 'meteor') {
+      for (let k = 7; k >= 1; k--) {
+        const f = 1 - k / 8;
+        const sz = k > 4 ? 3 : 4;
+        px(x - ev.vx * 0.055 * k, y - ev.vy * 0.055 * k, sz, sz, k > 4 ? '#ff6b3d' : k > 2 ? '#ff9b3d' : '#ffe36b', 0.2 + f * 0.6);
+      }
+      px(x - 4, y - 4, 8, 8, '#ff9b3d');
+      px(x - 3, y - 3, 6, 6, '#ffd23f');
+      px(x - 2, y - 2, 4, 4, '#fff7c2');
+      px(x - 1, y - 1, 2, 2, '#ffffff');
+      if (pulse > 0.4) px(x - 7, y + 2, 1, 1, '#ffe36b');
+    } else if (ev.def.id === 'spirit') {
+      g.save();
+      g.globalAlpha = 0.2 + 0.14 * pulse;
+      g.fillStyle = '#c9b8ff';
+      g.fillRect(Math.round(x) - 10, Math.round(y) - 11, 20, 22);
+      g.restore();
+      const wob = Math.sin(t * 6 + ev.phase) * 1.4;
+      px(x - 5, y - 5, 10, 9, '#cdbcff', 0.92);
+      px(x - 6, y - 2, 12, 6, '#cdbcff', 0.92);
+      px(x - 4, y + 4, 8, 3, '#b29bff', 0.88);
+      px(x - 5 + wob, y + 7, 2, 2, '#8f78e8', 0.85);
+      px(x - 1 - wob, y + 8, 2, 2, '#8f78e8', 0.85);
+      px(x + 3 + wob, y + 7, 2, 2, '#8f78e8', 0.85);
+      px(x - 3, y - 8, 1, 3, '#ffd23f');
+      px(x - 1, y - 9, 2, 4, '#ffd23f');
+      px(x + 2, y - 8, 1, 3, '#ffd23f');
+      px(x - 3, y - 2, 2, 2, '#7af7e2');
+      px(x + 1, y - 2, 2, 2, '#7af7e2');
+      px(x - 3, y - 1, 1, 1, '#1b1229');
+      px(x + 1, y - 1, 1, 1, '#1b1229');
+      px(x - 1, y + 1, 2, 1, '#5a4bb8');
+    } else {
+      // wishstar
+      g.save();
+      g.globalAlpha = 0.15 + 0.12 * pulse;
+      g.fillStyle = '#ffe36b';
+      g.fillRect(Math.round(x) - 12, Math.round(y) - 12, 24, 24);
+      g.restore();
+      for (let k = 1; k <= 4; k++) {
+        px(x - d * (8 + k * 4), y + Math.sin(t * 8 + k) * 2, 2, 2, k % 2 ? '#ffe36b' : '#fff3a8', 0.55 - k * 0.1);
+      }
+      this.drawPlus(g, Math.round(x), Math.round(y), '#ffb347', 6);
+      this.drawPlus(g, Math.round(x), Math.round(y), '#ffe36b', 5);
+      this.drawPlus(g, Math.round(x), Math.round(y), '#fff7c2', 3);
+      px(x - 1, y - 1, 2, 2, '#ffffff');
+    }
+  }
+
+  private drawEventTooltip(g: CanvasRenderingContext2D): void {
+    const ev = this.hoverEvent;
+    if (!ev || !this.events.includes(ev)) return;
+    const L = this.layout;
+    this.drawBrackets(g, Math.round(ev.x - 11), Math.round(ev.y - 11), 22, 22, 2, '#ffe36b');
+    const title = ev.def.name;
+    const sub = ev.def.effect === 'coins' ? `${ev.def.hint} · нажмите!` : ev.def.hint;
+    g.save();
+    g.font = '700 10px "Pixelify Sans", "Trebuchet MS", sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    const tw = Math.ceil(Math.max(g.measureText(title).width, g.measureText(sub).width)) + 12;
+    const bx = Math.round(clamp(ev.x - tw / 2, 3, Math.max(3, L.W - tw - 3)));
+    let by = Math.round(ev.y - 42);
+    if (by < 4) by = Math.round(ev.y + 18);
+    g.fillStyle = 'rgba(13,8,30,0.92)';
+    g.fillRect(bx, by, tw, 28);
+    g.fillStyle = '#ffc83d';
+    g.fillRect(bx, by, tw, 1);
+    g.fillRect(bx, by + 27, tw, 1);
+    g.fillRect(bx, by, 1, 28);
+    g.fillRect(bx + tw - 1, by, 1, 28);
+    g.fillStyle = '#ffe6a0';
+    g.fillText(title, bx + tw / 2, by + 9);
+    g.fillStyle = '#7af7e2';
+    g.fillText(sub, bx + tw / 2, by + 20);
+    g.restore();
   }
 
   private drawFlash(g: CanvasRenderingContext2D, L: Layout): void {
@@ -780,16 +1314,154 @@ export class Scene {
       }
     }
 
-    if (stage === 5) this.drawNebula(g, L, t);
-    if (stage >= 4) this.drawStars(g, L, t, stage === 4 ? 64 : 104);
-    if (stage >= 4) this.drawShootingStar(g, L, t, stage);
+    if (stage === 5 || stage === 10) this.drawNebula(g, L, t);
+    if (STARS_STAGES.has(stage)) this.drawStars(g, L, t, stage >= 9 ? 120 : stage >= 5 ? 90 : 64);
+    if (stage >= 4 && stage !== 8) this.drawShootingStar(g, L, t, stage);
     this.drawCelestial(g, L, stage, t);
-    if (stage === 4) this.drawAurora(g, L, t);
-    if (stage < 5) this.drawClouds(g, L, theme, stage, t);
-    if (stage !== 5) {
+    if (stage === 4 || stage === 6 || stage === 9) this.drawAurora(g, L, t);
+    if (stage < 5 || stage === 6 || stage === 7 || stage === 8) this.drawClouds(g, L, theme, stage, t);
+    if (stage === 6) {
+      this.drawCrystalPeaks(g, L, theme);
+    } else if (stage === 7) {
+      this.drawRidges(g, L, theme, stage);
+      this.drawFloatingIslands(g, L, t);
+    } else if (stage === 8) {
+      this.drawHeavenRays(g, L, t);
+      this.drawHeavenArches(g, L, t);
+      this.drawRidges(g, L, theme, stage);
+    } else if (stage !== 5 && stage !== 10) {
       this.drawRidges(g, L, theme, stage);
     }
+    if (stage === 10) this.drawPrimordialHorizon(g, L, t);
     this.drawGround(g, L, theme, stage, t);
+  }
+
+  /** Crystal mountains for stage 6: sharp faceted peaks with bright edges. */
+  private drawCrystalPeaks(g: CanvasRenderingContext2D, L: Layout, theme: SceneTheme): void {
+    const { W, horizon, H } = L;
+    const peaks: [number, number, number, number][] = [
+      [0.08, 0.3, 0.12, 0.6],
+      [0.24, 0.42, 0.16, 1.4],
+      [0.44, 0.24, 0.1, 2.2],
+      [0.62, 0.38, 0.17, 0.2],
+      [0.82, 0.28, 0.13, 1.9],
+      [0.96, 0.36, 0.14, 0.9],
+    ];
+    for (const [fx, fh, fw, seed] of peaks) {
+      const cx = Math.round(fx * W);
+      const peakH = Math.max(8, Math.round(fh * H * 0.95));
+      const half = Math.max(4, Math.round(fw * W * 0.5));
+      for (let row = 0; row < peakH; row++) {
+        const f = row / peakH;
+        const hw = Math.max(1, Math.round(half * f));
+        const y = horizon - peakH + row + 2;
+        g.fillStyle = theme.far[0];
+        g.fillRect(cx - hw, y, hw * 2, 1);
+        g.fillStyle = theme.far[1];
+        g.fillRect(cx - hw, y, Math.max(1, Math.round(hw * 0.5)), 1);
+        if (row % 5 === Math.round(seed) % 5) {
+          g.fillStyle = '#bffcff';
+          g.fillRect(cx - hw, y, 1, 1);
+        }
+      }
+      // bright ridge line
+      g.fillStyle = '#d8ffff';
+      for (let row = 0; row < peakH; row += 3) {
+        const hw = Math.max(1, Math.round(half * (row / peakH)));
+        g.fillRect(cx - hw, horizon - peakH + row + 2, 1, 2);
+      }
+      g.fillStyle = '#7af7e2';
+      g.fillRect(cx, horizon - peakH + 2, 1, 3);
+    }
+  }
+
+  /** Floating islands for stage 7. */
+  private drawFloatingIslands(g: CanvasRenderingContext2D, L: Layout, t: number): void {
+    const { W, horizon } = L;
+    const defs: [number, number, number, number][] = [
+      [0.76, 0.2, 1, 0.6],
+      [0.32, 0.13, 0.72, 1.7],
+      [0.58, 0.3, 0.5, 2.6],
+    ];
+    for (const [fx, fy, s, seed] of defs) {
+      const cx = Math.round(fx * W);
+      const cy = Math.round(fy * horizon + Math.sin(t * 0.5 + seed) * 2);
+      const hw = Math.round(13 * s);
+      const top = Math.round(2.4 * s);
+      g.fillStyle = '#2b1254';
+      g.fillRect(cx - hw, cy, hw * 2, Math.max(1, top));
+      g.fillStyle = '#7a3fb0';
+      g.fillRect(cx - hw, cy, hw * 2, 1);
+      g.fillStyle = '#ffb3d1';
+      for (let k = -hw + 2; k < hw - 1; k += 5) g.fillRect(cx + k, cy, 2, 1);
+      // rocky underside
+      for (let row = 1; row <= Math.round(8 * s); row++) {
+        const w2 = Math.max(1, hw - Math.round((hw * row) / Math.round(8 * s)) + (row % 2 === 0 ? 1 : 0));
+        g.fillStyle = row % 2 === 0 ? '#241046' : '#3a1a6b';
+        g.fillRect(cx - w2, cy + row + top - 1, w2 * 2, 1);
+      }
+      // little glowing tree
+      g.fillStyle = '#ffd98a';
+      g.fillRect(cx - 1, cy - Math.round(3 * s), 2, Math.round(3 * s) + 1);
+      g.fillStyle = '#ffb3d1';
+      g.fillRect(cx - Math.round(2.4 * s), cy - Math.round(4 * s), Math.round(4.8 * s), 2);
+      g.fillStyle = '#fff3c4';
+      g.fillRect(cx - Math.round(1.6 * s), cy - Math.round(5 * s), Math.round(3.2 * s), 1);
+    }
+  }
+
+  /** Soft sun rays for the heavenly stage 8. */
+  private drawHeavenRays(g: CanvasRenderingContext2D, L: Layout, t: number): void {
+    const { W, horizon } = L;
+    const cx = W * 0.5;
+    const cy = horizon * 0.16;
+    g.save();
+    for (let i = 0; i < 7; i++) {
+      const a = Math.PI * 0.16 + (i / 6) * Math.PI * 0.68 + Math.sin(t * 0.25 + i) * 0.02;
+      g.globalAlpha = 0.07 + 0.04 * Math.sin(t * 0.6 + i * 1.3);
+      g.fillStyle = '#fff6c8';
+      for (let r = 18; r < horizon * 1.1; r += 3) {
+        const px = Math.round(cx + Math.cos(a) * r);
+        const py = Math.round(cy + Math.sin(a) * r);
+        const wdt = 2 + Math.round(r * 0.03);
+        g.fillRect(px, py, wdt, 2);
+      }
+    }
+    g.restore();
+  }
+
+  /** Golden arches / columns far away on stage 8. */
+  private drawHeavenArches(g: CanvasRenderingContext2D, L: Layout, t: number): void {
+    const { W, horizon, H } = L;
+    const base = horizon + 2;
+    for (const fx of [0.12, 0.86]) {
+      const cx = Math.round(fx * W);
+      const h = Math.round(H * 0.26);
+      g.fillStyle = 'rgba(255,240,200,0.5)';
+      g.fillRect(cx - 9, base - h, 3, h);
+      g.fillRect(cx + 7, base - h, 3, h);
+      g.fillRect(cx - 9, base - h, 19, 3);
+      g.fillStyle = 'rgba(255,255,255,0.65)';
+      g.fillRect(cx - 9, base - h, 3, 2);
+      g.fillRect(cx - 9, base - h + 4, 19, 2);
+      g.fillStyle = 'rgba(255,211,106,0.7)';
+      for (let k = 0; k < 4; k++) {
+        if (Math.sin(t * 1.5 + k + fx * 9) > 0.2) g.fillRect(cx - 7 + k * 5, base - h + 8 + ((k * 7) % Math.max(1, h - 14)), 2, 2);
+      }
+    }
+  }
+
+  /** Glowing horizon line for the primordial stage 10. */
+  private drawPrimordialHorizon(g: CanvasRenderingContext2D, L: Layout, t: number): void {
+    const { W, horizon } = L;
+    g.save();
+    g.globalAlpha = 0.35 + 0.1 * Math.sin(t * 1.2);
+    g.fillStyle = '#ffd66b';
+    g.fillRect(0, horizon - 2, W, 2);
+    g.globalAlpha = 0.16;
+    g.fillStyle = '#ff9a4a';
+    g.fillRect(0, horizon - 8, W, 6);
+    g.restore();
   }
 
   private drawNebula(g: CanvasRenderingContext2D, L: Layout, t: number): void {
@@ -931,6 +1603,133 @@ export class Scene {
       const my = Math.round(horizon * 0.2);
       this.retroDisc(g, mx, my, 5, ['#d8f6ff', '#9ae7f2', '#6bc5e8']);
       this.disc(g, mx, my, 8, 0.16, '#7af7e2');
+    } else if (stage === 6) {
+      // faceted crystal moon
+      const cx = Math.round(W * 0.2);
+      const cy = Math.round(horizon * 0.36);
+      this.disc(g, cx, cy, 34, 0.15, '#7af7e2');
+      for (let yy = -26; yy <= 26; yy++) {
+        let half: number;
+        if (yy <= -4) half = Math.round((yy + 26) * (17 / 22));
+        else if (yy <= 10) half = 17 - Math.round(((yy + 4) * 3) / 14);
+        else half = Math.round(14 * (1 - (yy - 10) / 17));
+        if (half <= 0) continue;
+        const y = cy + yy;
+        const mid = yy <= 2 ? -5 : -3;
+        g.fillStyle = yy < -4 ? '#d8ffff' : yy < 10 ? '#8ff2ff' : '#56c9dc';
+        g.fillRect(cx - half, y, half + mid, 1);
+        g.fillStyle = yy < -4 ? '#f4ffff' : yy < 10 ? '#c9fbff' : '#8ff2ff';
+        g.fillRect(cx + mid, y, half - mid, 1);
+        if (yy > 4) {
+          g.fillStyle = '#3fb8cf';
+          const sx = Math.max(mid + 1, Math.round(half * 0.45));
+          g.fillRect(cx + sx, y, Math.max(1, half - sx), 1);
+        }
+      }
+      g.fillStyle = '#ffffff';
+      g.fillRect(cx - 1, cy - 25, 2, 2);
+      g.fillRect(cx - 6, cy - 14, 2, 2);
+      g.fillRect(cx - 8, cy - 10, 1, 1);
+      // orbiting ice shards
+      g.fillStyle = '#bffcff';
+      for (let i = 0; i < 5; i++) {
+        const a = t * 0.35 + i * 1.26;
+        g.fillRect(Math.round(cx + Math.cos(a) * 31), Math.round(cy + Math.sin(a) * 9), 2, 2);
+      }
+    } else if (stage === 7) {
+      // huge pink-gold moon with mythic ring
+      const cx = Math.round(W * 0.2);
+      const cy = Math.round(horizon * 0.34);
+      this.disc(g, cx, cy, 30, 0.14, '#ff9ad6');
+      this.retroDisc(g, cx, cy, 18, ['#fff0d6', '#ffd0c4', '#f7a0c0', '#c86bc0', '#7a3fa8']);
+      this.disc(g, cx - 5, cy - 5, 3, 1, 'rgba(110,40,120,0.5)');
+      this.disc(g, cx + 6, cy + 2, 4, 1, 'rgba(110,40,120,0.5)');
+      this.disc(g, cx + 1, cy - 10, 2, 1, 'rgba(110,40,120,0.5)');
+      // tilted gold ring
+      g.save();
+      g.globalAlpha = 0.85;
+      for (let a = 0; a < 36; a++) {
+        const ang = (a / 36) * Math.PI * 2 + t * 0.1;
+        const px = Math.round(cx + Math.cos(ang) * 26);
+        const py = Math.round(cy + Math.sin(ang) * 7 - Math.cos(ang) * 5);
+        g.fillStyle = Math.sin(ang) > 0.1 ? '#ffe08a' : 'rgba(255,224,138,0.55)';
+        g.fillRect(px, py, 2, 1);
+      }
+      g.restore();
+    } else if (stage === 8) {
+      // radiant sun throne
+      const cx = Math.round(W * 0.5);
+      const cy = Math.round(horizon * 0.24);
+      this.disc(g, cx, cy, 46, 0.13, '#fff3c4');
+      this.disc(g, cx, cy, 32, 0.28, '#ffd76a');
+      g.save();
+      g.lineCap = 'round';
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * Math.PI * 2 + t * 0.05;
+        const r0 = i % 2 === 0 ? 23 : 25;
+        const r1 = i % 2 === 0 ? 42 : 33;
+        g.strokeStyle = i % 2 === 0 ? 'rgba(255,240,170,0.85)' : 'rgba(255,255,255,0.55)';
+        g.lineWidth = i % 2 === 0 ? 2 : 1.5;
+        g.beginPath();
+        g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.92);
+        g.lineTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.92);
+        g.stroke();
+      }
+      g.restore();
+      this.retroDisc(g, cx, cy, 19, ['#ffffff', '#fffbe0', '#fff0a8', '#ffe07a', '#ffd056']);
+      this.disc(g, cx, cy, 7, 0.6, '#ffffff');
+    } else if (stage === 9) {
+      // giant clock face in the sky
+      const cx = Math.round(W * 0.22);
+      const cy = Math.round(horizon * 0.38);
+      this.disc(g, cx, cy, 38, 0.12, '#7af7e2');
+      this.disc(g, cx, cy, 30, 1, 'rgba(10,13,54,0.62)');
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        g.fillStyle = i % 3 === 0 ? '#ffe08a' : '#c9a35a';
+        const r = i % 3 === 0 ? 24 : 25;
+        g.fillRect(Math.round(cx + Math.sin(a) * r) - 1, Math.round(cy - Math.cos(a) * r) - 1, 2, i % 3 === 0 ? 3 : 2);
+      }
+      const ha = t * 0.12 - 1.2;
+      const ma = t * 0.7 - 0.5;
+      g.save();
+      g.lineCap = 'round';
+      g.strokeStyle = '#ffe08a';
+      g.lineWidth = 3;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + Math.cos(ha) * 15, cy + Math.sin(ha) * 15);
+      g.stroke();
+      g.strokeStyle = '#ffcf3d';
+      g.lineWidth = 2;
+      g.beginPath();
+      g.moveTo(cx, cy);
+      g.lineTo(cx + Math.cos(ma) * 23, cy + Math.sin(ma) * 23);
+      g.stroke();
+      g.restore();
+      this.disc(g, cx, cy, 3, 1, '#ffcf3d');
+      g.fillStyle = '#7af7e2';
+      g.fillRect(cx, cy, 1, 1);
+    } else if (stage === 10) {
+      // the first light: golden core with orbiting rings
+      const cx = Math.round(W * 0.5);
+      const cy = Math.round(horizon * 0.32);
+      this.disc(g, cx, cy, 48, 0.1, '#ffd23f');
+      this.disc(g, cx, cy, 34, 0.18, '#ff9a4a');
+      this.disc(g, cx, cy, 22, 0.4, '#ffd23f');
+      this.retroDisc(g, cx, cy, 13, ['#ffffff', '#fff7c2', '#ffe36b', '#ffb347', '#ff7a52']);
+      g.save();
+      for (let i = 0; i < 3; i++) {
+        const rx = 27 + i * 9;
+        const ry = 8 + i * 3.5;
+        const rot = t * (0.2 + i * 0.07) + i;
+        g.fillStyle = i === 0 ? 'rgba(255,240,170,0.85)' : i === 1 ? 'rgba(255,180,120,0.6)' : 'rgba(200,140,255,0.45)';
+        for (let a = 0; a < 40; a++) {
+          const ang = (a / 40) * Math.PI * 2 + rot;
+          g.fillRect(Math.round(cx + Math.cos(ang) * rx), Math.round(cy + Math.sin(ang) * ry), 2, 1);
+        }
+      }
+      g.restore();
     }
   }
 
@@ -1087,7 +1886,7 @@ export class Scene {
         g.fillRect(gx + 3, gy - 2, 1, 1);
         g.fillStyle = '#ffd36b';
         if (Math.sin(t * 3 + i) > 0.2) g.fillRect(gx + 1, gy - 3, 1, 1);
-      } else {
+      } else if (stage === 4 || stage === 5) {
         g.fillStyle = '#7af7e2';
         g.fillRect(gx - 2, gy - 5, 5, 2);
         g.fillRect(gx - 1, gy - 6, 3, 1);
@@ -1098,6 +1897,69 @@ export class Scene {
         if (Math.sin(t * 2 + i) > 0.4) {
           g.fillStyle = '#7af7e2';
           g.fillRect(gx + 4, gy - 4, 1, 1);
+        }
+      } else if (stage === 6) {
+        // ice shards
+        g.fillStyle = '#56c9dc';
+        g.fillRect(gx - 2, gy - 4, 5, 2);
+        g.fillRect(gx - 1, gy - 7, 3, 3);
+        g.fillStyle = '#d8ffff';
+        g.fillRect(gx, gy - 9, 1, 3);
+        g.fillRect(gx - 1, gy - 5, 1, 1);
+        if (Math.sin(t * 2 + i) > 0.5) {
+          g.fillStyle = '#ffffff';
+          g.fillRect(gx + 3, gy - 6, 1, 1);
+        }
+      } else if (stage === 7) {
+        // pink dream flowers
+        g.fillStyle = '#3a1a6b';
+        g.fillRect(gx, gy - 3, 1, 4);
+        g.fillStyle = '#ff9ad6';
+        g.fillRect(gx - 2, gy - 5, 5, 2);
+        g.fillRect(gx - 1, gy - 6, 3, 1);
+        g.fillStyle = '#ffe08a';
+        g.fillRect(gx, gy - 5, 1, 1);
+        if (Math.sin(t * 1.7 + i) > 0.3) {
+          g.fillStyle = '#fff0f8';
+          g.fillRect(gx + 4, gy - 7, 1, 1);
+        }
+      } else if (stage === 8) {
+        // golden lilies
+        g.fillStyle = '#3f7f4a';
+        g.fillRect(gx, gy - 3, 1, 4);
+        g.fillRect(gx - 1, gy - 1, 1, 2);
+        g.fillStyle = '#fff3c4';
+        g.fillRect(gx - 2, gy - 5, 5, 2);
+        g.fillRect(gx - 1, gy - 6, 3, 1);
+        g.fillStyle = '#ffd76a';
+        g.fillRect(gx, gy - 5, 1, 1);
+        if (Math.sin(t * 2 + i) > 0.4) {
+          g.fillStyle = '#ffffff';
+          g.fillRect(gx + 3, gy - 8, 1, 1);
+        }
+      } else if (stage === 9) {
+        // tiny clockwork gears
+        g.fillStyle = '#a67c3f';
+        g.fillRect(gx - 2, gy - 3, 5, 3);
+        g.fillStyle = '#ffcf3d';
+        g.fillRect(gx - 1, gy - 4, 3, 1);
+        g.fillRect(gx - 1, gy - 2, 3, 1);
+        g.fillRect(gx + (Math.sin(t * 2 + i) > 0 ? 2 : -2), gy - 2, 1, 1);
+        if (Math.sin(t * 1.6 + i) > 0.4) {
+          g.fillStyle = '#7af7e2';
+          g.fillRect(gx + 4, gy - 5, 1, 1);
+        }
+      } else {
+        // primordial golden embers
+        g.fillStyle = '#ff7a52';
+        g.fillRect(gx - 1, gy - 4, 3, 3);
+        g.fillRect(gx - 2, gy - 2, 5, 2);
+        g.fillStyle = '#ffe36b';
+        g.fillRect(gx, gy - 5, 1, 3);
+        g.fillRect(gx - 1, gy - 2, 2, 1);
+        if (Math.sin(t * 3 + i) > 0.3) {
+          g.fillStyle = '#fff7c2';
+          g.fillRect(gx + 3, gy - 7 - (Math.sin(t * 1.4 + i) > 0 ? 1 : 0), 1, 2);
         }
       }
     }
@@ -1242,10 +2104,11 @@ export class Scene {
       let bob = 0;
       if (id === 'airship') bob = Math.round(Math.sin(t * 1.6 + 0.3) * 2);
       else if (id === 'moon') bob = Math.round(Math.sin(t * 1.25 + 1.4) * 1.4);
+      else if (id === 'starport') bob = Math.round(Math.sin(t * 1.1 + 0.8) * 1.5);
       const dx = Math.round(pos.x - spr.width / 2);
       const dy = Math.round(pos.baseY - spr.height) + bob;
       // soft pixel shadow for grounded buildings
-      if (id !== 'airship' && id !== 'moon') {
+      if (!AIRBORNE.has(id)) {
         g.save();
         g.globalAlpha = 0.28;
         g.fillStyle = '#0b071d';
@@ -1268,9 +2131,13 @@ export class Scene {
     count: number,
     t: number,
   ): void {
-    const px = (lx: number, ly: number, ww = 1, hh = 1, color = '#fff'): void => {
+    const px = (lx: number, ly: number, ww = 1, hh = 1, color = '#fff', alpha = 1): void => {
+      if (alpha <= 0) return;
+      const prev = g.globalAlpha;
+      g.globalAlpha = prev * alpha;
       g.fillStyle = color;
       g.fillRect(Math.round(dx + lx), Math.round(dy + ly), ww, hh);
+      g.globalAlpha = prev;
     };
     if (id === 'forge') {
       // chimney smoke puffs
@@ -1349,6 +2216,61 @@ export class Scene {
         px(29, 9, 1, 3, '#ffffff');
         px(28, 10, 3, 1, '#ffffff');
       }
+    } else if (id === 'mill') {
+      // sail glints and golden flour dust
+      for (let k = 0; k < 2; k++) {
+        const a = t * 1.8 + k * Math.PI;
+        px(19 + Math.cos(a) * 9, 14 + Math.sin(a) * 9, 1, 1, '#fff08a');
+      }
+      const p = (t * 0.45 + count * 0.09) % 1;
+      px(30 + Math.sin(p * 5) * 2 + p * 3, 27 - p * 8, p < 0.5 ? 2 : 1, p < 0.5 ? 2 : 1, '#fff3d6', 0.85);
+      if (Math.sin(t * 2.4 + count) > 0.6) px(22, 22, 1, 1, '#ffe36b');
+    } else if (id === 'library') {
+      // glowing runes and drifting pages
+      const tw = 0.5 + 0.5 * Math.sin(t * 2.6 + count * 0.3);
+      px(10, 20, 1, 1, '#ffe36b', 0.4 + tw * 0.6);
+      px(23, 18, 1, 1, '#ffe36b', 0.4 + (1 - tw) * 0.6);
+      const p = (t * 0.28 + count * 0.07) % 1;
+      px(15 + Math.sin(p * 7 + count) * 5 + p * 4, 10 - p * 10, 2, 2, '#fff3d6', 1 - p * 0.7);
+      px(20 + Math.cos(p * 5) * 3 - p * 3, 12 - p * 9, 1, 2, '#ffe6a0', 1 - p * 0.7);
+    } else if (id === 'observatory') {
+      // starlight beam from the dome
+      g.save();
+      g.globalAlpha = 0.16 + 0.08 * Math.sin(t * 1.8 + count);
+      g.fillStyle = '#9df7ff';
+      g.fillRect(dx + 28, dy + 2, 14, 2);
+      g.fillRect(dx + 36, dy - 1, 12, 2);
+      g.restore();
+      const tw = Math.sin(t * 3.1 + count * 0.6);
+      if (tw > 0.1) px(31, 5, 1, 3, '#ffffff', 0.85);
+      if (tw < -0.2) px(14, 12, 1, 1, '#9df7ff');
+    } else if (id === 'clocktower') {
+      // swinging pendulum and a clock glint
+      const sw = Math.round(Math.sin(t * 2.2 + count * 0.2) * 4);
+      px(17 + sw + 1, 31, 1, 4, '#c9a35a', 0.8);
+      px(17 + sw, 35, 2, 2, '#ffe08a');
+      const tick = 0.5 + 0.5 * Math.sin(t * 4);
+      px(17, 16, 1, 1, '#ffe08a', 0.5 + tick * 0.5);
+      px(23, 15, 1, 1, '#ffffff', 0.3 + tick * 0.5);
+    } else if (id === 'starport') {
+      // blinking beacon, thruster glow and drifting shuttle lights
+      if (Math.sin(t * 4.2 + count * 0.4) > 0.1) {
+        px(17, 1, 1, 2, '#ff7a8a');
+        px(16, 2, 3, 1, '#ff7a8a');
+      }
+      const fl = 0.55 + 0.45 * Math.sin(t * 14 + count);
+      g.save();
+      g.globalAlpha = 0.35 + 0.3 * fl;
+      g.fillStyle = '#ffb347';
+      g.fillRect(dx + 10, dy + 37, 3, 2);
+      g.fillRect(dx + 43, dy + 37, 3, 2);
+      g.fillStyle = '#fff3c4';
+      g.fillRect(dx + 11, dy + 37, 1, 2);
+      g.fillRect(dx + 44, dy + 37, 1, 2);
+      g.restore();
+      const p = (t * 0.5 + count * 0.13) % 1;
+      px(31 + Math.sin(p * 6) * 3, 6 - Math.sin(p * Math.PI) * 8, 2, 2, '#9df7ff', 1 - p * 0.6);
+      px(26 + p * 22, 14 + Math.sin(p * 8 + count) * 2, 1, 1, '#ffe36b', 1 - p * 0.7);
     }
   }
 
@@ -1373,9 +2295,9 @@ export class Scene {
   }
 
   private drawDragonShadow(g: CanvasRenderingContext2D, L: Layout, stage: number): void {
-    const widths = [15, 16, 22, 31, 38, 40];
-    const w = Math.round(widths[stage] * clamp(L.W / 337, 0.68, 1.15));
-    const cy = L.dragonBaseY + (stage === 5 ? 6 : 1);
+    const widths = DRAGON_SHADOW_W;
+    const w = Math.round(widths[Math.min(stage, widths.length - 1)] * clamp(L.W / 337, 0.68, 1.15));
+    const cy = L.dragonBaseY + (HOVER_STAGES.has(stage) ? 6 : 1);
     g.save();
     g.globalAlpha = 0.34;
     g.fillStyle = '#0b071d';
@@ -1391,9 +2313,9 @@ export class Scene {
     const w = spr.width;
     const h = spr.height;
     const kick = this.dragonKick;
-    const bobAmp = stage === 0 ? 1 : stage === 5 ? 3 : 2;
-    const bob = Math.round(Math.sin(t * (stage === 5 ? 1.5 : 2.2) + (stage === 0 ? 0.4 : 0)) * bobAmp);
-    const hoverFloat = stage === 5 ? Math.round(Math.sin(t * 1.05) * 1.5) - Math.max(3, Math.round(L.H * 0.018)) : 0;
+    const bobAmp = DRAGON_BOB[Math.min(stage, DRAGON_BOB.length - 1)];
+    const bob = Math.round(Math.sin(t * (HOVER_STAGES.has(stage) ? 1.5 : 2.2) + (stage === 0 ? 0.4 : 0)) * bobAmp);
+    const hoverFloat = HOVER_STAGES.has(stage) ? Math.round(Math.sin(t * 1.05) * 1.5) - Math.max(3, Math.round(L.H * 0.018)) : 0;
     const pop = Math.round(Math.sin(kick * Math.PI) * -3);
     const jitter = kick > 0.45 ? Math.round(Math.sin(kick * 33) * 1.4) : 0;
     const x = L.cx - Math.floor(w / 2) + jitter;
@@ -1410,10 +2332,10 @@ export class Scene {
     g.drawImage(spr, x, y);
 
     // small idle crown glints / star twinkles for the last stages
-    if (stage === 4 || stage === 5) {
+    if (stage >= 4) {
       const tw = Math.sin(t * 3.2 + stage) > 0.2;
       if (tw) {
-        const color = stage === 5 ? '#7af7e2' : '#fff29a';
+        const color = stage === 5 ? '#7af7e2' : stage === 6 ? '#9df7ff' : stage === 7 ? '#ffb3d1' : stage === 8 ? '#fff3c4' : stage === 9 ? '#ffe08a' : stage === 10 ? '#ffd23f' : '#fff29a';
         const gx = x + Math.round(w * (stage === 5 ? 0.64 : 0.62));
         const gy = y + (stage === 5 ? 6 : 3);
         this.drawPlus(g, gx, gy, color, 2);

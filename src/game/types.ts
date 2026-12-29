@@ -1,12 +1,17 @@
 export type BuildingId =
   | 'nest'
   | 'gnomes'
+  | 'mill'
   | 'forge'
   | 'alchemy'
+  | 'library'
   | 'airship'
   | 'volcano'
+  | 'observatory'
   | 'tax'
-  | 'moon';
+  | 'clocktower'
+  | 'moon'
+  | 'starport';
 
 export type BranchId = 'root' | 'claw' | 'wealth' | 'horde';
 
@@ -15,7 +20,18 @@ export type EternalId =
   | 'strong_paw'
   | 'dragon_luck'
   | 'full_belly'
-  | 'star_magnet';
+  | 'star_magnet'
+  | 'crit_fang'
+  | 'sharp_claws'
+  | 'deep_dream'
+  | 'golden_stash'
+  | 'haggle'
+  | 'eagle_ear'
+  | 'golden_bait'
+  | 'long_moment'
+  | 'rich_vein'
+  | 'ancient_wisdom'
+  | 'star_legacy';
 
 export type IconName =
   | 'root'
@@ -32,7 +48,42 @@ export type IconName =
   | 'heart'
   | 'wing'
   | 'tree'
+  | 'clock'
+  | 'gem'
+  | 'moon'
+  | 'bolt'
+  | 'flame'
+  | 'feather'
+  | 'shield'
+  | 'sun'
+  | 'jar'
+  | 'scroll'
   | `building:${BuildingId}`;
+
+export type EventKind = 'bird' | 'beetle' | 'firefly' | 'meteor' | 'spirit' | 'wishstar';
+
+export interface EventDef {
+  id: EventKind;
+  name: string;
+  hint: string;
+  effect: 'coins' | 'buff';
+  /** coins: reward ≈ incomePerSec × coinsSeconds (but at least clickGold × minClickMult) */
+  coinsSeconds?: number;
+  minClickMult?: number;
+  /** buff: temporary click bonus */
+  buffMult?: number;
+  buffSeconds?: number;
+  /** Relative spawn weight. */
+  weight: number;
+}
+
+export interface CatchResult {
+  ok: boolean;
+  kind: EventKind;
+  gold?: number;
+  buffMult?: number;
+  buffSeconds?: number;
+}
 
 export interface StageDef {
   id: string;
@@ -54,6 +105,30 @@ export interface BuildingDef {
   sprite: BuildingId;
 }
 
+/** One-time bonuses granted by a skill tree node. */
+export interface TreeEffect {
+  clickAdd?: number;
+  clickMult?: number;
+  critChance?: number;
+  critMultMult?: number;
+  critGoldMult?: number;
+  allMult?: number;
+  allBonus?: number;
+  incomeMult?: number;
+  incomeBonus?: number;
+  costMult?: number;
+  /** Click also gives this fraction of income per second. */
+  clickOfIncome?: number;
+  /** Every 10th click is multiplied by this value. */
+  clickEcho?: number;
+  buildingMult?: Partial<Record<BuildingId, number>>;
+  offlineRateAdd?: number;
+  offlineCapAdd?: number;
+  eventFreqMult?: number;
+  eventRewardMult?: number;
+  eventDurationMult?: number;
+}
+
 export interface TreeNodeDef {
   id: string;
   name: string;
@@ -61,9 +136,12 @@ export interface TreeNodeDef {
   cost: number;
   branch: BranchId;
   tier: number;
+  /** Sub-column inside a branch (0 = main spine). */
+  lane: number;
   requires: string[];
   icon: IconName;
   unlock?: BuildingId;
+  effect?: TreeEffect;
 }
 
 export interface EternalDef {
@@ -79,24 +157,40 @@ export interface EternalDef {
 
 export type AchievementMetric =
   | 'clicks'
+  | 'runClicks'
   | 'crits'
-  | 'nestCount'
   | 'buildingsTotal'
+  | 'building'
   | 'income'
   | 'stage'
   | 'treeNodes'
+  | 'clawNodes'
+  | 'wealthNodes'
+  | 'hordeNodes'
   | 'prestige'
   | 'runGold'
+  | 'allGold'
   | 'offline'
-  | 'unlockedBuildings';
+  | 'offlineClaims'
+  | 'offlineGold'
+  | 'unlockedBuildings'
+  | 'eternalLevels'
+  | 'eternalKinds'
+  | 'totalStars'
+  | 'eventsCaught'
+  | 'eventBuffs'
+  | 'eventGold'
+  | 'playSeconds';
 
 export interface AchievementDef {
   id: string;
   name: string;
   desc: string;
+  group: string;
   icon: IconName;
   metric: AchievementMetric;
   target: number;
+  building?: BuildingId;
 }
 
 export interface GameState {
@@ -117,6 +211,12 @@ export interface GameState {
   tutorialDone: boolean;
   sound: boolean;
   offlineCollected: boolean;
+  offlineClaims: number;
+  offlineGoldTotal: number;
+  eventsCaught: number;
+  eventBuffs: number;
+  eventGoldTotal: number;
+  maxStage: number;
   playSeconds: number;
   lastSeen: number;
 }
@@ -128,12 +228,17 @@ export interface GameDerived {
   baseClick: number;
   clickGold: number;
   clickMult: number;
+  clickOfIncome: number;
+  clickEcho: number;
   globalMult: number;
   buildingMult: number;
   critChance: number;
   critMult: number;
+  critGoldMult: number;
   costFactor: number;
   legacyMult: number;
+  legacyBonusPerPrestige: number;
+  legacyMultNext: number;
   stageMult: number;
   achievementMult: number;
   eternalMult: number;
@@ -142,10 +247,21 @@ export interface GameDerived {
   starsOnPrestige: number;
   canPrestige: boolean;
   nodesOwned: number;
+  clawNodes: number;
+  wealthNodes: number;
+  hordeNodes: number;
+  eternalLevels: number;
+  eternalKinds: number;
   buildingsTotal: number;
   unlocked: Record<BuildingId, boolean>;
   unlockedBuildings: number;
   achievementsUnlocked: number;
+  startGold: number;
+  treeCostFactor: number;
+  eventFreqMult: number;
+  eventRewardMult: number;
+  eventDurationMult: number;
+  clickBuffMult: number;
 }
 
 export interface OfflineOffer {
@@ -154,6 +270,7 @@ export interface OfflineOffer {
   gold: number;
   rate: number;
   capHours: number;
+  income: number;
   capped: boolean;
 }
 
@@ -173,10 +290,13 @@ export interface ActionResult {
 export interface ClickResult {
   amount: number;
   crit: boolean;
+  echo?: boolean;
 }
 
 export type GameEvent =
   | { type: 'evolution'; from: number; to: number }
   | { type: 'achievement'; id: string }
   | { type: 'prestige'; stars: number }
+  | { type: 'event-catch'; kind: EventKind; gold?: number; buffMult?: number; buffSeconds?: number }
+  | { type: 'event-buff-end' }
   | { type: 'notice'; text: string; tone: 'good' | 'bad' | 'info' };
