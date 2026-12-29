@@ -52,6 +52,9 @@ const EVENT_ICON: Record<string, IconName> = {
   meteor: 'flame',
   spirit: 'gem',
   wishstar: 'star',
+  rain: 'flame',
+  vein: 'crown',
+  whale: 'moon',
 };
 
 const BRANCH_COLOR: Record<string, string> = {
@@ -448,6 +451,10 @@ export class UI {
 
   private bindEvents(): void {
     this.engine.onEvent((event) => this.handleEvent(event));
+    this.engine.onEvent((event: GameEvent) => {
+      if (event.type === 'shower-end') this.handleShowerEnd(event);
+      else if (event.type === 'income-buff-end') this.handleIncomeBuffEnd();
+    });
     this.engine.onChange(() => this.scheduleRefresh());
 
     this.soundBtn.addEventListener('click', () => {
@@ -724,12 +731,47 @@ export class UI {
       title: `${def.name}!`,
       sub: `${def.hint} — успейте кликнуть по событию на сцене.`,
       icon: EVENT_ICON[def.id] ?? 'star',
-      tone: def.effect === 'buff' ? 'star' : 'good',
+      tone: def.effect === 'shower' || def.effect === 'income' ? 'star' : def.effect === 'buff' ? 'star' : 'good',
       duration: 3400,
     });
   };
 
+  private handleShowerEnd = (ev: { caught: number; total: number; perfect: boolean; buffMult?: number; buffSeconds?: number }): void => {
+    if (ev.perfect) {
+      this.audio.showerPerfect();
+      this.scene.celebrate(this.engine.derived.stageIndex);
+      this.showToast({
+        title: 'Всё поймано!',
+        sub: `Метеоров не осталось: ×${ev.buffMult} к клику на ${Math.round(ev.buffSeconds ?? 20)} с.`,
+        icon: 'flame',
+        tone: 'star',
+        duration: 4200,
+      });
+    } else {
+      this.showToast({
+        title: 'Дождь кончился',
+        sub: `Поймано ${ev.caught} из ${ev.total}. Не касалась не одна гряда.`,
+        icon: 'flame',
+        tone: 'info',
+        duration: 3200,
+      });
+    }
+    this.refresh();
+  };
+
+  private handleIncomeBuffEnd = (): void => {
+    this.showToast({
+      title: 'Золотая жила закрылась',
+      sub: 'Доход снова по обычному курсу — ждите следующую жилу.',
+      icon: 'crown',
+      tone: 'info',
+      duration: 2400,
+    });
+  };
+
   private handleEventCatch = (res: CatchResult): void => {
+    if (res.by === 'companion') this.audio.companionCatch();
+    if (res.incomeBuff === true) this.audio.vein();
     const def = EVENT_BY_ID[res.kind]?.name ?? 'Событие';
     const isBuff = res.gold === undefined;
     this.audio.eventCatch(isBuff);
@@ -1199,6 +1241,23 @@ export class UI {
         </article>`;
     }).join('');
 
+    const companionLevel = this.engine.derived.companionLevel;
+    const companionDef = ETERNALS.find((e) => e.id === 'companion')!;
+    const companionCost = this.engine.getEternalCost(companionDef, companionLevel);
+    const companionAfford = companionLevel < companionDef.maxLevel && s.stars >= companionCost;
+    const companionCard = `
+      <article class="eternal-card ${companionLevel === companionDef.maxLevel ? 'is-maxed' : ''}">
+        <div class="eternal-icon"><canvas class="icon-canvas" data-icon="${companionDef.icon}" aria-hidden="true"></canvas></div>
+        <div class="eternal-main">
+          <div class="eternal-name">${companionDef.name}<span class="eternal-lvl">${companionLevel}/${companionDef.maxLevel}</span></div>
+          <div class="eternal-desc">${companionDef.desc}</div>
+          <div class="pips" aria-hidden="true">${Array.from({ length: companionDef.maxLevel }, (_, i) => `<i class="${i < companionLevel ? 'on' : ''}"></i>`).join('')}</div>
+        </div>
+        <button class="star-btn ${companionAfford ? 'is-ready' : ''}" type="button" data-action="eternal" data-id="companion" ${!companionAfford ? 'disabled' : ''} aria-label="Купить «${companionDef.name}»">
+          ${companionLevel >= companionDef.maxLevel ? 'МАКС' : `<span class="star-ico">★</span> ${companionCost}`}
+        </button>
+      </article>`;
+
     return `
       <section class="prestige-card">
         <div class="prestige-top">
@@ -1214,8 +1273,9 @@ export class UI {
         <div class="formula-note">Звёзды = 10 × ∛(золото за забег / 1M) × бонус «Звёздного магнита». Минимум 1M золота за забег.</div>
       </section>
       <div class="section-head"><h3 class="section-title">Вечные улучшения</h3><span class="section-sub">остаются навсегда</span></div>
-      <div class="eternal-list">${list}</div>
-      <div class="hint-box">Звёзды и вечные улучшения не сбрасываются при перерождении и не зависят от сохранения золота. Каждое перерождение усиливает наследие на +${Math.round(d.legacyBonusPerPrestige * 100)}% (улучшение «Звёздное наследие» добавляет ещё +5% за уровень).</div>
+      <div class="hint-box">Дракон-компаньон: летает рядом с драконом, ловит события за вас (1-й уровень — 8% шанс, до 80% на 10-м) и даёт +5% ко всему золоту за уровень. Покупается за звёзды, как все вечные улучшения.</div>
+      <div class="eternal-list">${companionCard}${list}</div>
+      <div class="hint-box">Звёзды и вечные улучшения не сбрасываются при перерождении и не зависят от сохранения золота. Каждое перерождение усиливает наследие на +${Math.round(d.legacyBonusPerPrestige * 100)}% (улучшение «Звёздное наследие» добавляет ещё +5% за уровень). Дракон-компаньон даёт +5% ко всему золоту за уровень и сам ловит события.</div>
     `;
   }
 
@@ -1243,6 +1303,16 @@ export class UI {
     }
     this.panelBody.querySelectorAll<HTMLButtonElement>('[data-action="eternal"]').forEach((b) => {
       const id = b.dataset.id as (typeof ETERNALS)[number]['id'];
+      if (id === 'companion') {
+        const def = ETERNALS.find((e) => e.id === 'companion')!;
+        const lvl = s.eternal.companion;
+        const maxed = lvl >= def.maxLevel;
+        const cost = this.engine.getEternalCost(def, lvl);
+        const afford = !maxed && s.stars >= cost;
+        b.disabled = maxed || !afford;
+        b.classList.toggle('is-ready', afford);
+        return;
+      }
       const def = ETERNALS.find((e) => e.id === id);
       if (!def) return;
       const lvl = s.eternal[id];

@@ -1477,6 +1477,23 @@ kbd {
   filter: saturate(0.5);
 }
 
+/* companion dragon in the scene (visible at every stage after upgrade) */
+.companion-glow {
+  filter: drop-shadow(0 0 3px rgba(255, 227, 107, 0.55));
+}
+
+/* ───────────────────────────── companion panel ─────────────────────────── */
+.companion-note {
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  background: #1b1338;
+  border: 2px solid #4b3a86;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.3;
+}
+.companion-note b { color: var(--cream); }
+
 /* ───────────────────────────── rewards ────────────────────────────────── */
 
 .rewards-summary {

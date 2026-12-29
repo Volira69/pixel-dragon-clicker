@@ -21,6 +21,7 @@ import type {
   AchievementMetric,
   BuildingId,
   BuyQuote,
+  CatchBy,
   CatchResult,
   ClickResult,
   EternalDef,
@@ -94,6 +95,12 @@ export function createInitialState(sound = true): GameState {
     eventsCaught: 0,
     eventBuffs: 0,
     eventGoldTotal: 0,
+    companionCaught: 0,
+    rainDrops: 0,
+    rainPerfect: 0,
+    veinCaught: 0,
+    whaleCaught: 0,
+    offlineMaxSeconds: 0,
     maxStage: 0,
     playSeconds: 0,
     lastSeen: Date.now(),
@@ -122,6 +129,12 @@ export class GameEngine {
   buffRemaining = 0;
   buffTotal = 0;
   buffKind: EventKind | null = null;
+
+  /** Active golden-vein bonus (temporary income multiplier). Not saved. */
+  incomeBuffMult = 1;
+  incomeBuffRemaining = 0;
+  incomeBuffTotal = 0;
+  incomeBuffKind: EventKind | null = null;
 
   private autoSaveTimer = 0;
   private changeListeners = new Set<() => void>();
@@ -153,6 +166,10 @@ export class GameEngine {
 
   // ── Derived values ──────────────────────────────────────────────────────
   private recompute(): void {
+    // A helper object for tests and for the UI: the companion contributes
+    // 5% of all gold per level, so it is added after the normal multiplier
+    // chain. Do not inline it into globalMult here (see note in README).
+    const companionBonus = 1 + 0.05 * this.state.eternal.companion;
     const s = this.state;
     const has = (id: string): boolean => s.nodes[id] === true;
     const unlockedCount = ACHIEVEMENTS.reduce((n, a) => n + (s.achievements[a.id] ? 1 : 0), 0);
@@ -236,7 +253,11 @@ export class GameEngine {
     const achievementMult = 1 + ACHIEVEMENT_BONUS * unlockedCount;
 
     const globalMult =
-      legacyMult * eternalMult * stageMult * achievementMult * (1 + allBonusSum) * allMultProd;
+      legacyMult *
+      eternalMult *
+      stageMult *
+      achievementMult *
+      (1 + allBonusSum) * allMultProd * companionBonus;
     const buildingMult =
       globalMult * (1 + incomeBonusSum) * incomeMultProd * (1 + 0.15 * et.rich_vein);
     const clickMult = globalMult * clickMultProd * (1 + 0.2 * et.sharp_claws);
@@ -260,6 +281,9 @@ export class GameEngine {
       incomePerSec += count * unit;
       buildingsTotal += count;
     }
+    // Golden vein: temporary income multiplier for every building.
+    incomePerSec *= this.incomeBuffMult;
+    for (const id of BUILDING_IDS) unitIncome[id] *= this.incomeBuffMult;
 
     const unlocked = {} as Record<BuildingId, boolean>;
     let unlockedBuildings = 0;
@@ -322,6 +346,9 @@ export class GameEngine {
       eventRewardMult: eventRewardMult * (1 + 0.2 * et.golden_bait),
       eventDurationMult: eventDurationMult * (1 + 0.15 * et.long_moment),
       clickBuffMult: this.buffMult,
+      incomeBuffMult: this.incomeBuffMult,
+      companionLevel: et.companion,
+      companionCatchChance: Math.min(0.8, 0.08 * et.companion),
     };
   }
 
@@ -377,6 +404,20 @@ export class GameEngine {
         return s.eventBuffs;
       case 'eventGold':
         return s.eventGoldTotal;
+      case 'companionLevel':
+        return d.companionLevel;
+      case 'companionCaught':
+        return s.companionCaught;
+      case 'rainDrops':
+        return s.rainDrops;
+      case 'rainPerfect':
+        return s.rainPerfect;
+      case 'veinCaught':
+        return s.veinCaught;
+      case 'whaleCaught':
+        return s.whaleCaught;
+      case 'offlineMaxSeconds':
+        return s.offlineMaxSeconds;
       case 'playSeconds':
         return s.playSeconds;
     }
@@ -489,6 +530,12 @@ export class GameEngine {
       eventsCaught: intNonNegative(parsed.eventsCaught, 0),
       eventBuffs: intNonNegative(parsed.eventBuffs, 0),
       eventGoldTotal: finiteNonNegative(parsed.eventGoldTotal, 0),
+      companionCaught: intNonNegative(parsed.companionCaught, 0),
+      rainDrops: intNonNegative(parsed.rainDrops, 0),
+      rainPerfect: intNonNegative(parsed.rainPerfect, 0),
+      veinCaught: intNonNegative(parsed.veinCaught, 0),
+      whaleCaught: intNonNegative(parsed.whaleCaught, 0),
+      offlineMaxSeconds: finiteNonNegative(parsed.offlineMaxSeconds, 0),
       maxStage: intNonNegative(parsed.maxStage, 0),
       playSeconds: finiteNonNegative(parsed.playSeconds, 0),
       lastSeen: finiteNonNegative(parsed.lastSeen, Date.now()),
@@ -595,6 +642,18 @@ export class GameEngine {
       }
     }
 
+    if (this.incomeBuffRemaining > 0) {
+      this.incomeBuffRemaining = Math.max(0, this.incomeBuffRemaining - step);
+      if (this.incomeBuffRemaining <= 0) {
+        this.incomeBuffMult = 1;
+        this.incomeBuffTotal = 0;
+        this.incomeBuffKind = null;
+        this.recompute();
+        this.emit({ type: 'income-buff-end' });
+        buffChanged = true;
+      }
+    }
+
     // Income grows every frame, so evolution and income achievements can fire
     // without any direct player action.
     const stageWillChange = stageIndexForGold(this.state.totalRunGold) !== before;
@@ -680,15 +739,18 @@ export class GameEngine {
   }
 
   // ── Background events ───────────────────────────────────────────────────
-  /** Public handler called by the scene when the player clicks an event. */
-  catchEvent(kind: EventKind): CatchResult {
+  /** Public handler called by the scene when the player or companion catches an event. */
+  catchEvent(kind: EventKind, by: CatchBy = 'player'): CatchResult {
     if (this.offlineOffer) return { ok: false, kind };
     const def = EVENT_BY_ID[kind];
     if (!def) return { ok: false, kind };
     const d = this.derived;
     this.state.eventsCaught += 1;
+    if (by === 'companion') this.state.companionCaught += 1;
 
-    if (def.effect === 'coins') {
+    if (def.effect === 'coins' || def.effect === 'shower') {
+      if (def.effect === 'shower') this.state.rainDrops += 1;
+      if (def.id === 'whale') this.state.whaleCaught += 1;
       const incomePart = d.incomePerSec * (def.coinsSeconds ?? 30);
       const clickPart = d.clickGold * (def.minClickMult ?? 10);
       const gold = Math.max(1, Math.round(Math.max(incomePart, clickPart, 25) * d.eventRewardMult));
@@ -696,19 +758,53 @@ export class GameEngine {
       this.state.totalRunGold += gold;
       this.state.totalGoldAllTime += gold;
       this.state.eventGoldTotal += gold;
-      this.emit({ type: 'event-catch', kind, gold });
+      this.emit({ type: 'event-catch', kind, gold, by });
       this.progress(true);
       this.notify();
-      return { ok: true, kind, gold };
+      return { ok: true, kind, gold, by };
     }
 
     const buffMult = def.buffMult ?? 2;
     const buffSeconds = (def.buffSeconds ?? 30) * d.eventDurationMult;
+
+    if (def.effect === 'income') {
+      this.state.veinCaught += 1;
+      this.startIncomeBuff(kind, buffMult, buffSeconds);
+      this.emit({ type: 'event-catch', kind, buffMult, buffSeconds, incomeBuff: true, by });
+      this.progress(true);
+      this.notify();
+      return { ok: true, kind, buffMult, buffSeconds, incomeBuff: true, by };
+    }
+
     this.startBuff(kind, buffMult, buffSeconds);
-    this.emit({ type: 'event-catch', kind, buffMult, buffSeconds });
+    this.emit({ type: 'event-catch', kind, buffMult, buffSeconds, by });
     this.progress(true);
     this.notify();
-    return { ok: true, kind, buffMult, buffSeconds };
+    return { ok: true, kind, buffMult, buffSeconds, by };
+  }
+
+  /**
+   * Called by the scene when a meteor shower is over. Catching every meteor
+   * gives a temporary click bonus.
+   */
+  finishShower(caught: number, total: number): { perfect: boolean; buffMult?: number; buffSeconds?: number } {
+    if (this.offlineOffer) return { perfect: false };
+    const def = EVENT_BY_ID.rain;
+    const perfect = total > 0 && caught >= total;
+    if (!perfect) {
+      this.emit({ type: 'shower-end', caught, total, perfect: false });
+      this.progress(true);
+      this.notify();
+      return { perfect: false };
+    }
+    const buffMult = def.perfectBuffMult ?? 2;
+    const buffSeconds = (def.perfectBuffSeconds ?? 20) * this.derived.eventDurationMult;
+    this.state.rainPerfect += 1;
+    this.startBuff('rain', buffMult, buffSeconds);
+    this.emit({ type: 'shower-end', caught, total, perfect: true, buffMult, buffSeconds });
+    this.progress(true);
+    this.notify();
+    return { perfect: true, buffMult, buffSeconds };
   }
 
   private startBuff(kind: EventKind, mult: number, seconds: number): void {
@@ -717,6 +813,14 @@ export class GameEngine {
     this.buffRemaining = seconds;
     this.buffTotal = seconds;
     this.state.eventBuffs += 1;
+    this.recompute();
+  }
+
+  private startIncomeBuff(kind: EventKind, mult: number, seconds: number): void {
+    this.incomeBuffKind = kind;
+    this.incomeBuffMult = mult;
+    this.incomeBuffRemaining = seconds;
+    this.incomeBuffTotal = seconds;
     this.recompute();
   }
 
@@ -849,6 +953,10 @@ export class GameEngine {
     this.buffRemaining = 0;
     this.buffTotal = 0;
     this.buffKind = null;
+    this.incomeBuffMult = 1;
+    this.incomeBuffRemaining = 0;
+    this.incomeBuffTotal = 0;
+    this.incomeBuffKind = null;
 
     this.recompute();
     this.emit({ type: 'prestige', stars: gained });
@@ -870,6 +978,7 @@ export class GameEngine {
     this.state.offlineCollected = true;
     this.state.offlineClaims += 1;
     this.state.offlineGoldTotal += offer.gold;
+    if (offer.rawSeconds > this.state.offlineMaxSeconds) this.state.offlineMaxSeconds = offer.rawSeconds;
     this.state.lastSeen = Date.now();
     this.progress(true);
     this.structRev++;
@@ -912,6 +1021,10 @@ export class GameEngine {
     this.buffRemaining = 0;
     this.buffTotal = 0;
     this.buffKind = null;
+    this.incomeBuffMult = 1;
+    this.incomeBuffRemaining = 0;
+    this.incomeBuffTotal = 0;
+    this.incomeBuffKind = null;
     this.recompute();
     this.structRev++;
     try {

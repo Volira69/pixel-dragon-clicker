@@ -2,8 +2,8 @@ import type { EventDef, EventKind } from '../game/types';
 
 /**
  * Background events that fly, crawl or drift across the scene. Click one to
- * collect either coins or a temporary click bonus. Every kind has its own
- * sprite, path, reward and spawn weight.
+ * collect coins, a temporary click bonus or a temporary income multiplier.
+ * Every kind has its own sprite, path, reward and spawn weight.
  */
 export const EVENTS: EventDef[] = [
   {
@@ -13,7 +13,7 @@ export const EVENTS: EventDef[] = [
     effect: 'coins',
     coinsSeconds: 40,
     minClickMult: 12,
-    weight: 30,
+    weight: 26,
   },
   {
     id: 'beetle',
@@ -22,7 +22,7 @@ export const EVENTS: EventDef[] = [
     effect: 'coins',
     coinsSeconds: 25,
     minClickMult: 8,
-    weight: 22,
+    weight: 20,
   },
   {
     id: 'firefly',
@@ -31,7 +31,7 @@ export const EVENTS: EventDef[] = [
     effect: 'buff',
     buffMult: 2,
     buffSeconds: 30,
-    weight: 20,
+    weight: 17,
   },
   {
     id: 'meteor',
@@ -40,7 +40,7 @@ export const EVENTS: EventDef[] = [
     effect: 'coins',
     coinsSeconds: 90,
     minClickMult: 20,
-    weight: 10,
+    weight: 9,
   },
   {
     id: 'spirit',
@@ -49,7 +49,7 @@ export const EVENTS: EventDef[] = [
     effect: 'buff',
     buffMult: 3,
     buffSeconds: 20,
-    weight: 9,
+    weight: 8,
   },
   {
     id: 'wishstar',
@@ -58,7 +58,37 @@ export const EVENTS: EventDef[] = [
     effect: 'buff',
     buffMult: 2,
     buffSeconds: 60,
-    weight: 7,
+    weight: 6,
+  },
+  {
+    id: 'rain',
+    name: 'Метеоритный дождь',
+    hint: '5 метеоров: поймайте все — ×2 к клику на 20 с',
+    effect: 'shower',
+    coinsSeconds: 9,
+    minClickMult: 4,
+    showerCount: 5,
+    perfectBuffMult: 2,
+    perfectBuffSeconds: 20,
+    weight: 9,
+  },
+  {
+    id: 'vein',
+    name: 'Золотая жила',
+    hint: '×3 к доходу на 25 с',
+    effect: 'income',
+    buffMult: 3,
+    buffSeconds: 25,
+    weight: 8,
+  },
+  {
+    id: 'whale',
+    name: 'Небесный кит',
+    hint: 'Огромная горсть монет',
+    effect: 'coins',
+    coinsSeconds: 150,
+    minClickMult: 30,
+    weight: 5,
   },
 ];
 
@@ -71,5 +101,5 @@ export const EVENT_BY_ID: Record<EventKind, EventDef> = EVENTS.reduce(
 );
 
 /** Average seconds between events before bonuses. */
-export const EVENT_AVG_INTERVAL = 52;
-export const EVENT_MIN_INTERVAL = 14;
+export const EVENT_AVG_INTERVAL = 42;
+export const EVENT_MIN_INTERVAL = 12;

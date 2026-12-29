@@ -322,6 +322,19 @@ interface SceneEvent {
   baseY: number;
   amp: number;
   trailTimer: number;
+  /** Seconds before the event becomes visible (used for shower drops). */
+  delay: number;
+  /** True for one meteor of a meteor shower. */
+  drop: boolean;
+  showerId: number;
+  /** Age (s) after which the companion may fly for this event; null = no. */
+  companionAt: number | null;
+}
+
+interface ShowerState {
+  total: number;
+  caught: number;
+  active: number;
 }
 
 const EVENT_HIT_RADIUS: Record<EventKind, number> = {
@@ -331,6 +344,9 @@ const EVENT_HIT_RADIUS: Record<EventKind, number> = {
   meteor: 10,
   spirit: 11,
   wishstar: 11,
+  rain: 9,
+  vein: 14,
+  whale: 20,
 };
 
 /** Seconds before the first event of a fresh session. */
@@ -370,6 +386,18 @@ export class Scene {
   private events: SceneEvent[] = [];
   private eventTimer = FIRST_EVENT_DELAY;
   private hoverEvent: SceneEvent | null = null;
+  private showers = new Map<number, ShowerState>();
+  private showerSeq = 0;
+
+  // Companion dragon (eternal upgrade «Дракон-компаньон»).
+  private companionX = 0;
+  private companionY = 0;
+  private companionTarget: SceneEvent | null = null;
+  private companionInit = false;
+  private companionTrail = 0;
+
+  // Extra sparkles while the golden-vein income bonus is active.
+  private veinFxTimer = 0;
 
   constructor(canvas: HTMLCanvasElement, stageEl: HTMLElement, engine: GameEngine, audio: SoundManager, hooks: SceneHooks) {
     this.canvas = canvas;
@@ -468,7 +496,8 @@ export class Scene {
   private eventAt(x: number, y: number): SceneEvent | null {
     for (let i = this.events.length - 1; i >= 0; i--) {
       const ev = this.events[i];
-      const r = EVENT_HIT_RADIUS[ev.def.id] + 4;
+      if (ev.delay > 0) continue;
+      const r = EVENT_HIT_RADIUS[ev.def.id] + 3;
       const dx = x - ev.x;
       const dy = y - ev.y;
       if (dx * dx + dy * dy <= r * r) return ev;
@@ -484,7 +513,7 @@ export class Scene {
     if (ev && !this.hitsDragon(x, y)) {
       e.preventDefault();
       this.canvas.focus({ preventScroll: true });
-      this.catchEvent(ev);
+      this.resolveCatch(ev, 'player');
       return;
     }
     if (!this.hitsDragon(x, y)) return;
@@ -682,7 +711,9 @@ export class Scene {
     this.flash = 1;
     this.flashColor = '#c9b8ff';
     this.events = [];
+    this.showers.clear();
     this.hoverEvent = null;
+    this.companionTarget = null;
     this.eventTimer = FIRST_EVENT_DELAY;
     for (let i = 0; i < 64; i++) {
       this.particles.push({
@@ -744,51 +775,188 @@ export class Scene {
         break;
       }
     }
+    if (def.id === 'rain') {
+      this.spawnShower(def);
+      return;
+    }
     const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
     const phase = Math.random() * Math.PI * 2;
     const skyMin = 13;
     const skyMax = Math.max(skyMin + 8, Math.round(L.horizon * 0.36));
+    // Every template starts as a plain sky event; each kind overrides the fields it needs.
+    const base: SceneEvent = {
+      def,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      dir,
+      age: 0,
+      life: 10,
+      phase,
+      kind: 'sky',
+      baseY: 0,
+      amp: 0,
+      trailTimer: 0,
+      delay: 0,
+      drop: false,
+      showerId: 0,
+      companionAt: null,
+    };
     let ev: SceneEvent;
     if (def.id === 'beetle') {
-      const x0 = dir > 0 ? -12 : L.W + 12;
-      const baseY = Math.round(L.horizon + L.H * (0.29 + Math.random() * 0.05));
       const speed = 11 + Math.random() * 5;
-      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 30) / speed, phase, kind: 'ground', baseY, amp: 1.5, trailTimer: 0 };
+      const baseY = Math.round(L.horizon + L.H * (0.29 + Math.random() * 0.05));
+      ev = { ...base, x: dir > 0 ? -12 : L.W + 12, y: baseY, vx: dir * speed, life: (L.W + 30) / speed, kind: 'ground', baseY, amp: 1.5 };
     } else if (def.id === 'meteor') {
       const dirX: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
-      ev = { def, x: dirX > 0 ? L.W * 0.12 : L.W * 0.88, y: -8, vx: dirX * (36 + Math.random() * 14), vy: 26 + Math.random() * 10, dir: dirX, age: 0, life: 5.6, phase, kind: 'meteor', baseY: 0, amp: 0, trailTimer: 0 };
+      ev = { ...base, dir: dirX, x: dirX > 0 ? L.W * 0.12 : L.W * 0.88, y: -8, vx: dirX * (36 + Math.random() * 14), vy: 26 + Math.random() * 10, life: 5.6, kind: 'meteor' };
     } else if (def.id === 'wishstar') {
-      const x0 = dir > 0 ? -12 : L.W + 12;
       const speed = 24 + Math.random() * 8;
       const baseY = Math.round(L.horizon * 0.44);
-      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 30) / speed, phase, kind: 'rise', baseY, amp: Math.round(L.horizon * 0.3), trailTimer: 0 };
+      ev = { ...base, x: dir > 0 ? -12 : L.W + 12, y: baseY, vx: dir * speed, life: (L.W + 30) / speed, kind: 'rise', baseY, amp: Math.round(L.horizon * 0.3) };
     } else if (def.id === 'firefly' || def.id === 'spirit') {
-      const x0 = dir > 0 ? L.W * 0.05 : L.W * 0.95;
       const baseY = skyMin + 6 + Math.random() * Math.max(1, skyMax - skyMin - 12);
       const speed = def.id === 'spirit' ? 9 + Math.random() * 4 : 7 + Math.random() * 4;
-      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: 20 + Math.random() * 6, phase, kind: 'loop', baseY, amp: def.id === 'spirit' ? 13 : 8, trailTimer: 0 };
+      ev = { ...base, x: dir > 0 ? L.W * 0.05 : L.W * 0.95, y: baseY, vx: dir * speed, life: 20 + Math.random() * 6, kind: 'loop', baseY, amp: def.id === 'spirit' ? 13 : 8 };
+    } else if (def.id === 'vein') {
+      // Golden vein bursts out of the ground next to the dragon.
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const baseY = Math.round(L.horizon + L.H * (0.09 + Math.random() * 0.05));
+      ev = { ...base, x: Math.round(L.cx + side * L.W * (0.2 + Math.random() * 0.16)), y: baseY, life: 14, kind: 'ground', baseY, amp: 1.2 };
+    } else if (def.id === 'whale') {
+      // A huge sky whale drifts slowly across the upper sky.
+      const speed = 9 + Math.random() * 3;
+      const baseY = Math.round(L.horizon * 0.36);
+      ev = { ...base, x: dir > 0 ? -40 : L.W + 40, y: baseY, vx: dir * speed, life: (L.W + 100) / speed, kind: 'sky', baseY, amp: 5 };
     } else {
       // bird: straight flight across the sky with a gentle wave
-      const x0 = dir > 0 ? -14 : L.W + 14;
       const baseY = skyMin + 4 + Math.random() * Math.max(1, skyMax - skyMin - 10);
       const speed = 26 + Math.random() * 12;
-      ev = { def, x: x0, y: baseY, vx: dir * speed, vy: 0, dir, age: 0, life: (L.W + 34) / speed, phase, kind: 'sky', baseY, amp: 4 + Math.random() * 3, trailTimer: 0 };
+      ev = { ...base, x: dir > 0 ? -14 : L.W + 14, y: baseY, vx: dir * speed, life: (L.W + 34) / speed, kind: 'sky', baseY, amp: 4 + Math.random() * 3 };
     }
+    ev.companionAt = this.rollCompanion(0.9, 1.3);
     this.events.push(ev);
     this.hooks.onEventSpawn(def);
   }
 
-  private catchEvent(ev: SceneEvent): void {
-    const idx = this.events.indexOf(ev);
-    if (idx >= 0) this.events.splice(idx, 1);
+  /** Companion roll: returns the delay before it reacts, or null when it will not chase. */
+  private rollCompanion(min: number, spread: number): number | null {
+    const chance = this.engine.derived.companionCatchChance;
+    if (chance <= 0 || Math.random() >= chance) return null;
+    return min + Math.random() * spread;
+  }
+
+  /** Meteor shower: five quick meteors, each clickable on its own. */
+  private spawnShower(def: EventDef): void {
+    const L = this.layout;
+    const n = def.showerCount ?? 5;
+    const id = ++this.showerSeq;
+    this.showers.set(id, { total: n, caught: 0, active: n });
+    for (let i = 0; i < n; i++) {
+      const dirX: 1 | -1 = Math.random() < 0.5 ? 1 : -1;
+      const drop: SceneEvent = {
+        def,
+        x: Math.round(L.W * (0.1 + Math.random() * 0.8)),
+        y: -8,
+        vx: dirX * (10 + Math.random() * 20),
+        vy: 78 + Math.random() * 24,
+        dir: dirX,
+        age: 0,
+        life: 5,
+        phase: Math.random() * Math.PI * 2,
+        kind: 'meteor',
+        baseY: 0,
+        amp: 0,
+        trailTimer: 0,
+        delay: 0.55 + i * 0.5 + Math.random() * 0.2,
+        drop: true,
+        showerId: id,
+        companionAt: this.rollCompanion(0.3, 0.6),
+      };
+      this.events.push(drop);
+    }
+    this.eventTimer = this.nextEventDelay();
+    this.hooks.onEventSpawn(def);
+  }
+
+  /** Remove an event from the scene: covers both a catch and a silent escape. */
+  private removeEventAt(index: number, caught: boolean): void {
+    const ev = this.events[index];
+    if (!ev) return;
+    this.events.splice(index, 1);
     if (this.hoverEvent === ev) this.hoverEvent = null;
-    const res = this.engine.catchEvent(ev.def.id);
+    if (this.companionTarget === ev) this.companionTarget = null;
+    if (ev.drop) this.trackShowerDrop(ev, caught);
+    else if (!caught) this.eventTimer = this.nextEventDelay();
+  }
+
+  /** Count one meteor of a shower; when all are gone, finish the shower. */
+  private trackShowerDrop(drop: SceneEvent, caught: boolean): void {
+    const sh = this.showers.get(drop.showerId);
+    if (!sh) return;
+    if (caught) sh.caught += 1;
+    sh.active -= 1;
+    if (sh.active <= 0) {
+      this.showers.delete(drop.showerId);
+      this.engine.finishShower(sh.caught, sh.total);
+    }
+  }
+
+  private resolveCatch(ev: SceneEvent, by: 'player' | 'companion'): void {
+    const idx = this.events.indexOf(ev);
+    if (idx < 0) return;
+    this.removeEventAt(idx, true);
+    const res = this.engine.catchEvent(ev.def.id, by);
     if (!res.ok) return;
     this.hooks.onEventCatch(res);
-    this.flash = Math.max(this.flash, 0.2);
-    this.flashColor = res.gold ? '#ffe08a' : '#9df7ff';
-    if (res.gold) {
-      this.spawnCoinBurst(ev.x, ev.y, 16, true);
+
+    // A single meteor of a shower: quick, small feedback.
+    if (ev.drop) {
+      this.flash = Math.max(this.flash, 0.12);
+      this.flashColor = '#ffb347';
+      for (let i = 0; i < 9; i++) {
+        const a = Math.random() * Math.PI * 2;
+        const s = 24 + Math.random() * 56;
+        this.particles.push({
+          kind: Math.random() < 0.45 ? 'star' : 'spark',
+          x: ev.x + (Math.random() - 0.5) * 6,
+          y: ev.y + (Math.random() - 0.5) * 6,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s - 14,
+          gravity: 55,
+          life: 0.3 + Math.random() * 0.35,
+          maxLife: 0.65,
+          size: Math.random() < 0.4 ? 2 : 1,
+          color: ['#fff08a', '#ffc83d', '#ff9b3d', '#fff3d6'][Math.floor(Math.random() * 4)],
+          phase: Math.random() * 10,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      this.floaters.push({
+        x: ev.x,
+        y: ev.y - 8,
+        vy: -38,
+        gravity: 30,
+        life: 0.9,
+        maxLife: 0.9,
+        text: `+${formatNumber(res.gold ?? 0)}`,
+        color: '#ffd66b',
+        size: 12,
+        crit: false,
+      });
+      this.particles.push({ kind: 'ring', x: ev.x, y: ev.y, vx: 0, vy: 0, gravity: 0, life: 0.3, maxLife: 0.3, size: 34, color: '#ffb347', phase: 0, bounceY: 0, bounces: 0 });
+      this.audio.showerDrop();
+      return;
+    }
+
+    const whale = ev.def.id === 'whale';
+    const incomeBuff = res.incomeBuff === true;
+    this.flash = Math.max(this.flash, whale ? 0.4 : 0.2);
+    this.flashColor = res.gold !== undefined ? '#ffe08a' : incomeBuff ? '#ffd23f' : '#9df7ff';
+    if (res.gold !== undefined) {
+      this.spawnCoinBurst(ev.x, ev.y, whale ? 36 : 16, true);
       for (let i = 0; i < 14; i++) {
         const a = Math.random() * Math.PI * 2;
         const s = 30 + Math.random() * 70;
@@ -816,6 +984,40 @@ export class Scene {
         life: 1.25,
         maxLife: 1.25,
         text: `+${formatNumber(res.gold)}`,
+        color: '#ffe36b',
+        size: whale ? 18 : 15,
+        crit: true,
+      });
+    } else if (incomeBuff) {
+      // Golden vein: coins erupt straight up from the ground.
+      for (let i = 0; i < 28; i++) {
+        const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.3;
+        const s = 70 + Math.random() * 130;
+        const coin = Math.random() >= 0.3;
+        this.particles.push({
+          kind: coin ? 'coin' : 'star',
+          x: ev.x + (Math.random() - 0.5) * 16,
+          y: ev.y + 2,
+          vx: Math.cos(a) * s,
+          vy: Math.sin(a) * s,
+          gravity: coin ? 190 : 40,
+          life: 0.9 + Math.random() * 0.7,
+          maxLife: 1.6,
+          size: coin ? 1 : 2,
+          color: coin ? '#ffc83d' : '#fff08a',
+          phase: Math.random() * 9,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      this.floaters.push({
+        x: ev.x,
+        y: ev.y - 22,
+        vy: -28,
+        gravity: 14,
+        life: 1.6,
+        maxLife: 1.6,
+        text: `×${res.buffMult} ДОХОД! ${Math.round(res.buffSeconds ?? 0)} с`,
         color: '#ffe36b',
         size: 15,
         crit: true,
@@ -862,13 +1064,27 @@ export class Scene {
       gravity: 0,
       life: 0.45,
       maxLife: 0.45,
-      size: 62,
-      color: res.gold ? '#ffe36b' : '#9df7ff',
+      size: whale ? 96 : incomeBuff ? 76 : 62,
+      color: res.gold !== undefined ? '#ffe36b' : incomeBuff ? '#ffd23f' : '#9df7ff',
       phase: 0,
       bounceY: 0,
       bounces: 0,
     });
-    this.eventTimer = this.nextEventDelay();
+    if (by === 'companion') {
+      this.audio.eventCatch(incomeBuff);
+      this.floaters.push({
+        x: ev.x,
+        y: ev.y - (res.gold !== undefined ? 34 : 26),
+        vy: -20,
+        gravity: 8,
+        life: 1.2,
+        maxLife: 1.2,
+        text: 'Компаньон!',
+        color: '#cde7ff',
+        size: 11,
+        crit: false,
+      });
+    }
   }
 
   private updateEvents(dt: number): void {
@@ -876,6 +1092,11 @@ export class Scene {
     if (this.engine.offlineOffer) return;
     for (let i = this.events.length - 1; i >= 0; i--) {
       const ev = this.events[i];
+      // Shower meteors wait in the sky for their turn.
+      if (ev.delay > 0) {
+        ev.delay -= dt;
+        continue;
+      }
       ev.age += dt;
       ev.life -= dt;
       if (ev.kind === 'meteor') {
@@ -883,13 +1104,13 @@ export class Scene {
         ev.y += ev.vy * dt;
         ev.trailTimer -= dt;
         if (ev.trailTimer <= 0) {
-          ev.trailTimer = 0.045;
+          ev.trailTimer = ev.drop ? 0.06 : 0.045;
           this.particles.push({
             kind: Math.random() < 0.4 ? 'star' : 'spark',
             x: ev.x + (Math.random() - 0.5) * 3,
             y: ev.y + (Math.random() - 0.5) * 3,
             vx: -ev.vx * 0.12 + (Math.random() - 0.5) * 10,
-            vy: -ev.vy * 0.12,
+            vy: -ev.vy * (ev.drop ? 0.16 : 0.12),
             gravity: -8,
             life: 0.35 + Math.random() * 0.3,
             maxLife: 0.65,
@@ -907,29 +1128,31 @@ export class Scene {
         else if (ev.kind === 'loop') ev.y = ev.baseY + Math.sin(ev.age * 1.25 + ev.phase) * ev.amp;
         else ev.y = ev.baseY - Math.sin(clamp(ev.age / Math.max(0.1, ev.life + ev.age), 0, 1) * Math.PI) * ev.amp;
       }
-      const trailKind = ev.def.id === 'firefly' || ev.def.id === 'wishstar' || ev.def.id === 'spirit';
-      if (trailKind && Math.random() < dt * 7) {
+      const id = ev.def.id;
+      const trailKind = id === 'firefly' || id === 'wishstar' || id === 'spirit' || id === 'vein' || id === 'whale';
+      if (trailKind && Math.random() < dt * 9) {
+        const vein = id === 'vein';
+        const big = id === 'whale';
         this.particles.push({
-          kind: 'spark',
-          x: ev.x + (Math.random() - 0.5) * 6,
-          y: ev.y + (Math.random() - 0.5) * 6,
+          kind: Math.random() < 0.3 ? 'star' : 'spark',
+          x: ev.x + (Math.random() - 0.5) * (big ? 30 : 8),
+          y: ev.y + (Math.random() - 0.5) * (big ? 12 : 6) + (vein ? -6 : 0),
           vx: (Math.random() - 0.5) * 8,
-          vy: 4 + Math.random() * 8,
+          vy: vein ? -(14 + Math.random() * 16) : 4 + Math.random() * 8,
           gravity: 0,
-          life: 0.35 + Math.random() * 0.3,
-          maxLife: 0.65,
+          life: 0.4 + Math.random() * 0.4,
+          maxLife: 0.8,
           size: 1,
-          color: ev.def.id === 'firefly' ? '#c8ff6b' : ev.def.id === 'spirit' ? '#c9b8ff' : '#ffe36b',
+          color: id === 'firefly' ? '#c8ff6b' : id === 'spirit' ? '#c9b8ff' : vein ? '#ffe36b' : big ? '#bffcff' : '#ffe36b',
           phase: 0,
           bounceY: 0,
           bounces: 0,
         });
       }
-      const out = ev.x < -18 || ev.x > L.W + 18 || ev.y > L.H + 6 || (ev.kind === 'meteor' && ev.y > L.horizon * 0.86);
+      const margin = id === 'whale' ? 46 : ev.drop ? 16 : 18;
+      const out = ev.x < -margin || ev.x > L.W + margin || ev.y > L.H + 6 || (ev.kind === 'meteor' && ev.y > L.horizon * 0.86);
       if (ev.life <= 0 || out) {
-        this.events.splice(i, 1);
-        if (this.hoverEvent === ev) this.hoverEvent = null;
-        this.eventTimer = this.nextEventDelay();
+        this.removeEventAt(i, false);
       }
     }
     if (this.events.length === 0) {
@@ -944,6 +1167,148 @@ export class Scene {
         this.eventTimer = 2;
       }
     }
+  }
+
+  /* ───────────────────────────── companion dragon ───────────────────────── */
+
+  private updateCompanion(dt: number): void {
+    const level = this.engine.derived.companionLevel;
+    const r = this.layout.dragonRect;
+    if (level <= 0 || r.w <= 0 || this.engine.offlineOffer) {
+      this.companionInit = false;
+      this.companionTarget = null;
+      return;
+    }
+    if (!this.companionInit) {
+      this.companionInit = true;
+      this.companionX = r.x + r.w * 0.78;
+      this.companionY = r.y + r.h * 0.2;
+    }
+    // Drop a target that was caught, expired or is not visible yet.
+    const current = this.companionTarget;
+    if (current && (!this.events.includes(current) || current.delay > 0 || current.life <= 0)) {
+      this.companionTarget = null;
+    }
+    if (!this.companionTarget) {
+      let best: SceneEvent | null = null;
+      let bestDist = Infinity;
+      for (const ev of this.events) {
+        if (ev.delay > 0 || ev.companionAt === null || ev.age < ev.companionAt) continue;
+        const dist = Math.hypot(ev.x - this.companionX, ev.y - this.companionY);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = ev;
+        }
+      }
+      this.companionTarget = best;
+    }
+
+    const chase = this.companionTarget;
+    if (chase) {
+      const dx = chase.x - this.companionX;
+      const dy = chase.y - this.companionY;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 9) {
+        this.companionTarget = null;
+        this.resolveCatch(chase, 'companion');
+        return;
+      }
+      const step = Math.min(dist, 128 * dt);
+      this.companionX += (dx / dist) * step;
+      this.companionY += (dy / dist) * step;
+      this.companionTrail -= dt;
+      if (this.companionTrail <= 0) {
+        this.companionTrail = 0.05;
+        this.particles.push({
+          kind: 'spark',
+          x: this.companionX + (Math.random() - 0.5) * 4,
+          y: this.companionY + (Math.random() - 0.5) * 4,
+          vx: (Math.random() - 0.5) * 8,
+          vy: 4 + Math.random() * 6,
+          gravity: 0,
+          life: 0.3 + Math.random() * 0.25,
+          maxLife: 0.55,
+          size: 1,
+          color: '#ffe36b',
+          phase: 0,
+          bounceY: 0,
+          bounces: 0,
+        });
+      }
+      return;
+    }
+
+    // Idle: circle slowly around the dragon.
+    const t = this.time;
+    const tx = r.x + r.w * 0.5 + Math.cos(t * 0.9) * r.w * 0.64;
+    const ty = r.y + r.h * 0.26 + Math.sin(t * 1.7) * Math.max(4, r.h * 0.14);
+    const dx = tx - this.companionX;
+    const dy = ty - this.companionY;
+    const dist = Math.hypot(dx, dy);
+    if (dist > 0.5) {
+      const step = Math.min(dist, 70 * dt);
+      this.companionX += (dx / dist) * step;
+      this.companionY += (dy / dist) * step;
+    }
+  }
+
+  private drawCompanion(g: CanvasRenderingContext2D, t: number): void {
+    if (this.engine.derived.companionLevel <= 0 || !this.companionInit) return;
+    const x = Math.round(this.companionX);
+    const y = Math.round(this.companionY + Math.sin(t * 2.4) * 1.5);
+    const facing = this.companionTarget
+      ? this.companionTarget.x >= this.companionX
+        ? 1
+        : -1
+      : Math.cos(t * 0.9) >= 0
+        ? 1
+        : -1;
+    const flap = Math.sin(t * 18) > 0;
+    const p = (dx: number, dy: number, ww: number, hh: number, color: string, alpha = 1): void => {
+      if (alpha <= 0) return;
+      const prev = g.globalAlpha;
+      g.globalAlpha = prev * alpha;
+      g.fillStyle = color;
+      g.fillRect(Math.round(dx), Math.round(dy), ww, hh);
+      g.globalAlpha = prev;
+    };
+    g.save();
+    g.translate(x, y);
+    g.globalAlpha = 0.15 + 0.08 * Math.sin(t * 5);
+    g.fillStyle = this.companionTarget ? '#ffe36b' : '#ff9ad6';
+    g.fillRect(-10, -9, 20, 18);
+    g.globalAlpha = 1;
+    g.scale(facing, 1);
+    // tail
+    p(-9, -1, 2, 2, '#ff9b3d');
+    p(-7, -1, 2, 2, '#ffc83d');
+    p(-11, -2 + (flap ? 0 : 1), 2, 1, '#ffe36b');
+    // body
+    p(-5, -2, 8, 5, '#ffb347');
+    p(-4, -2, 6, 2, '#ffe08a');
+    p(-3, 1, 5, 2, '#e8842e');
+    p(-1, 2, 3, 1, '#c4651f');
+    // wings
+    if (flap) {
+      p(-3, -6, 4, 4, '#ffe36b');
+      p(-2, -8, 2, 2, '#fff3c4');
+      p(-3, -5, 1, 1, '#ffffff');
+      p(0, 1, 3, 2, '#ff9ad6');
+    } else {
+      p(-3, 2, 4, 3, '#ffe36b');
+      p(-2, 4, 2, 1, '#fff3c4');
+      p(1, 2, 2, 1, '#ff9ad6');
+    }
+    // neck and head
+    p(3, -3, 3, 3, '#ffd23f');
+    p(4, -5, 4, 4, '#ffd23f');
+    p(5, -6, 2, 1, '#ffe08a');
+    p(6, -4, 1, 1, '#1b1229');
+    p(8, -3, 2, 1, '#ff9b3d');
+    p(4, -8, 1, 2, '#ff9b3d');
+    p(6, -8, 1, 2, '#ff9b3d');
+    p(5, 0, 2, 1, '#e8842e');
+    g.restore();
   }
 
   /* ───────────────────────────── update ───────────────────────────────── */
@@ -1021,6 +1386,31 @@ export class Scene {
           color: '#ffc83d',
           phase: Math.random() * 9,
           bounceY: this.layout.dragonBaseY + 3 + Math.random() * this.layout.H * 0.06,
+          bounces: 0,
+        });
+      }
+    }
+
+    this.updateCompanion(dt);
+
+    // Golden vein ambience: gold sparkles rise all over the scene.
+    if (this.engine.incomeBuffRemaining > 0 && this.engine.derived.incomePerSec > 0) {
+      this.veinFxTimer -= dt;
+      if (this.veinFxTimer <= 0) {
+        this.veinFxTimer = 0.07;
+        this.particles.push({
+          kind: Math.random() < 0.35 ? 'star' : 'spark',
+          x: Math.random() * this.layout.W,
+          y: this.layout.horizon + Math.random() * (this.layout.H - this.layout.horizon) * 0.8,
+          vx: (Math.random() - 0.5) * 12,
+          vy: -30 - Math.random() * 46,
+          gravity: -12,
+          life: 0.55 + Math.random() * 0.5,
+          maxLife: 1.05,
+          size: Math.random() < 0.4 ? 2 : 1,
+          color: Math.random() < 0.5 ? '#ffe36b' : '#fff3a8',
+          phase: 0,
+          bounceY: 0,
           bounces: 0,
         });
       }
@@ -1107,6 +1497,7 @@ export class Scene {
     this.drawHoard(g, L, stage, t);
     this.drawDragonShadow(g, L, stage);
     this.drawDragon(g, L, stage, t);
+    this.drawCompanion(g, t);
     this.drawBuildingLayer(g, FRONT_ORDER, t);
     this.drawParticles(g, t);
     this.drawAmbient(g, stage);
@@ -1141,10 +1532,11 @@ export class Scene {
     const pulse = 0.5 + 0.5 * Math.sin(t * 5 + ev.phase);
 
     // soft pulsing halo so events are easy to notice
+    const halo = ev.def.id === 'whale' ? 28 : ev.drop ? 7 : 11;
     g.save();
     g.globalAlpha = 0.1 + pulse * 0.1;
-    g.fillStyle = ev.def.effect === 'buff' ? '#9df7ff' : '#ffe36b';
-    g.fillRect(Math.round(x) - 11, Math.round(y) - 11, 22, 22);
+    g.fillStyle = ev.def.effect === 'buff' ? '#9df7ff' : ev.def.effect === 'income' ? '#ffd23f' : '#ffe36b';
+    g.fillRect(Math.round(x) - halo, Math.round(y) - halo, halo * 2, halo * 2);
     g.restore();
 
     if (ev.def.id === 'bird') {
@@ -1205,17 +1597,103 @@ export class Scene {
         px(x + 3, y, 2, 1, '#ffffff', 0.85);
       }
       px(x - 1, y + 3, 1, 1, '#c8ff6b');
-    } else if (ev.def.id === 'meteor') {
-      for (let k = 7; k >= 1; k--) {
-        const f = 1 - k / 8;
-        const sz = k > 4 ? 3 : 4;
-        px(x - ev.vx * 0.055 * k, y - ev.vy * 0.055 * k, sz, sz, k > 4 ? '#ff6b3d' : k > 2 ? '#ff9b3d' : '#ffe36b', 0.2 + f * 0.6);
+    } else if (ev.def.id === 'meteor' || ev.drop) {
+      if (ev.drop) {
+        // smaller comet for a meteor shower drop
+        for (let k = 5; k >= 1; k--) {
+          px(x - ev.vx * 0.05 * k, y - ev.vy * 0.05 * k, k > 3 ? 2 : 3, k > 3 ? 2 : 3, k > 4 ? '#ff6b3d' : k > 2 ? '#ff9b3d' : '#ffe36b', 0.25 + (1 - k / 6) * 0.6);
+        }
+        px(x - 2, y - 2, 5, 5, '#ff9b3d');
+        px(x - 1, y - 1, 3, 3, '#ffe36b');
+        px(x, y, 2, 2, '#fff7c2');
+      } else {
+        for (let k = 7; k >= 1; k--) {
+          const f = 1 - k / 8;
+          const sz = k > 4 ? 3 : 4;
+          px(x - ev.vx * 0.055 * k, y - ev.vy * 0.055 * k, sz, sz, k > 4 ? '#ff6b3d' : k > 2 ? '#ff9b3d' : '#ffe36b', 0.2 + f * 0.6);
+        }
+        px(x - 4, y - 4, 8, 8, '#ff9b3d');
+        px(x - 3, y - 3, 6, 6, '#ffd23f');
+        px(x - 2, y - 2, 4, 4, '#fff7c2');
+        px(x - 1, y - 1, 2, 2, '#ffffff');
+        if (pulse > 0.4) px(x - 7, y + 2, 1, 1, '#ffe36b');
       }
-      px(x - 4, y - 4, 8, 8, '#ff9b3d');
-      px(x - 3, y - 3, 6, 6, '#ffd23f');
-      px(x - 2, y - 2, 4, 4, '#fff7c2');
-      px(x - 1, y - 1, 2, 2, '#ffffff');
-      if (pulse > 0.4) px(x - 7, y + 2, 1, 1, '#ffe36b');
+    } else if (ev.def.id === 'vein') {
+      // Golden vein: crystals in the ground with a pulsing golden beam.
+      g.save();
+      g.globalAlpha = 0.14 + 0.12 * pulse;
+      g.fillStyle = '#ffd23f';
+      g.fillRect(Math.round(x) - 16, Math.round(y) - 20, 32, 28);
+      g.globalAlpha = 0.1 + 0.1 * pulse;
+      g.fillStyle = '#fff3a8';
+      g.fillRect(Math.round(x) - 3, Math.round(y) - 18 - Math.round(pulse * 5), 6, 22);
+      g.restore();
+      px(x - 12, y + 2, 24, 6, '#5a3a2a');
+      px(x - 10, y + 1, 20, 3, '#7a5236');
+      px(x - 13, y + 5, 26, 3, '#3a241c');
+      px(x - 9, y - 7, 4, 10, '#ffb347');
+      px(x - 8, y - 9, 2, 3, '#ffe36b');
+      px(x - 3, y - 13, 5, 15, '#ffd23f');
+      px(x - 2, y - 16, 3, 4, '#fff3c4');
+      px(x + 3, y - 9, 4, 11, '#ffc83d');
+      px(x + 4, y - 11, 2, 3, '#ffe36b');
+      px(x + 7, y - 5, 3, 7, '#ffb347');
+      px(x - 2, y - 12, 1, 3, '#ffffff', 0.7);
+      px(x + 4, y - 7, 1, 2, '#ffffff', 0.6);
+      px(x - 8, y - 4, 1, 3, '#fff7c2', 0.55);
+      if (pulse > 0.55) {
+        px(x - 12, y - 14, 1, 1, '#fff7c2');
+        px(x + 10, y - 15, 1, 1, '#fff7c2');
+        px(x + 1, y - 20, 1, 1, '#ffe36b');
+        px(x - 6, y - 18, 1, 1, '#ffffff');
+      }
+    } else if (ev.def.id === 'whale') {
+      // Sky whale: a big calm creature with fins, a spout and a soft halo.
+      g.save();
+      g.globalAlpha = 0.12 + 0.08 * pulse;
+      g.fillStyle = '#9df7ff';
+      g.fillRect(Math.round(x) - 26, Math.round(y) - 14, 52, 30);
+      g.restore();
+      g.save();
+      g.translate(Math.round(x), Math.round(y));
+      g.scale(d, 1);
+      const finUp = Math.sin(t * 3 + ev.phase) > 0;
+      // tail flukes
+      px(-18, -2, 6, 4, '#3f6fc4');
+      px(-22, -6, 5, 4, '#5a8be0');
+      px(-22, 1, 5, 4, '#5a8be0');
+      px(-24, -7, 2, 2, '#8fbcf5');
+      px(-24, 4, 2, 2, '#8fbcf5');
+      // body
+      px(-14, -5, 23, 11, '#3f6fc4');
+      px(-12, -7, 19, 3, '#5a8be0');
+      px(-13, 4, 19, 3, '#bde4ff');
+      px(-9, 5, 13, 2, '#dff4ff');
+      px(-12, -1, 3, 5, '#2f5aa8');
+      // belly grooves
+      px(-8, 5, 1, 2, '#7fa8e0');
+      px(-4, 5, 1, 2, '#7fa8e0');
+      px(0, 5, 1, 2, '#7fa8e0');
+      // head and brow
+      px(7, -4, 6, 8, '#4a7fd8');
+      px(9, -5, 4, 2, '#7fb0f0');
+      px(8, -2, 1, 1, '#1b1229');
+      px(9, -1, 2, 2, '#1b1229');
+      px(9, -1, 1, 1, '#ffffff');
+      px(11, 3, 3, 1, '#2a4f9c');
+      // side fin
+      px(-2, finUp ? 5 : 7, 6, 4, '#5a8be0');
+      px(0, finUp ? 8 : 10, 3, 2, '#7fb0f0');
+      g.restore();
+      // star spout and sparkles above the back
+      px(x + d * 1, y - 12 - pulse * 1, 2, 2, '#bffcff');
+      px(x + d * 5, y - 15 - pulse * 2, 2, 2, '#ffffff');
+      px(x - d * 4, y - 13, 1, 1, '#bffcff');
+      px(x + d * 9, y - 11, 1, 1, '#ffe36b');
+      if (pulse > 0.5) {
+        px(x + d * 3, y - 19, 1, 1, '#fff7c2');
+        px(x - d * 14, y - 9, 1, 1, '#bffcff');
+      }
     } else if (ev.def.id === 'spirit') {
       g.save();
       g.globalAlpha = 0.2 + 0.14 * pulse;
@@ -1256,11 +1734,12 @@ export class Scene {
 
   private drawEventTooltip(g: CanvasRenderingContext2D): void {
     const ev = this.hoverEvent;
-    if (!ev || !this.events.includes(ev)) return;
+    if (!ev || !this.events.includes(ev) || ev.drop) return;
     const L = this.layout;
-    this.drawBrackets(g, Math.round(ev.x - 11), Math.round(ev.y - 11), 22, 22, 2, '#ffe36b');
+    const box = ev.def.id === 'whale' ? 36 : 22;
+    this.drawBrackets(g, Math.round(ev.x - box / 2), Math.round(ev.y - box / 2), box, box, 2, '#ffe36b');
     const title = ev.def.name;
-    const sub = ev.def.effect === 'coins' ? `${ev.def.hint} · нажмите!` : ev.def.hint;
+    const sub = ev.def.effect === 'coins' || ev.def.effect === 'shower' ? `${ev.def.hint} · нажмите!` : ev.def.hint;
     g.save();
     g.font = '700 10px "Pixelify Sans", "Trebuchet MS", sans-serif';
     g.textAlign = 'center';

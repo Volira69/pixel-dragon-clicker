@@ -31,7 +31,8 @@ export type EternalId =
   | 'long_moment'
   | 'rich_vein'
   | 'ancient_wisdom'
-  | 'star_legacy';
+  | 'star_legacy'
+  | 'companion';
 
 export type IconName =
   | 'root'
@@ -60,22 +61,35 @@ export type IconName =
   | 'scroll'
   | `building:${BuildingId}`;
 
-export type EventKind = 'bird' | 'beetle' | 'firefly' | 'meteor' | 'spirit' | 'wishstar';
+export type EventKind = 'bird' | 'beetle' | 'firefly' | 'meteor' | 'spirit' | 'wishstar' | 'rain' | 'vein' | 'whale';
+
+/**
+ * coins — one-time gold; buff — temporary click multiplier;
+ * income — temporary income multiplier; shower — a series of falling meteors,
+ * each giving gold, with a click bonus when all are caught.
+ */
+export type EventEffect = 'coins' | 'buff' | 'income' | 'shower';
 
 export interface EventDef {
   id: EventKind;
   name: string;
   hint: string;
-  effect: 'coins' | 'buff';
-  /** coins: reward ≈ incomePerSec × coinsSeconds (but at least clickGold × minClickMult) */
+  effect: EventEffect;
+  /** coins / shower: reward ≈ incomePerSec × coinsSeconds (but at least clickGold × minClickMult) */
   coinsSeconds?: number;
   minClickMult?: number;
-  /** buff: temporary click bonus */
+  /** buff / income: temporary multiplier */
   buffMult?: number;
   buffSeconds?: number;
+  /** shower: how many meteors fall and the reward for catching all of them */
+  showerCount?: number;
+  perfectBuffMult?: number;
+  perfectBuffSeconds?: number;
   /** Relative spawn weight. */
   weight: number;
 }
+
+export type CatchBy = 'player' | 'companion';
 
 export interface CatchResult {
   ok: boolean;
@@ -83,6 +97,10 @@ export interface CatchResult {
   gold?: number;
   buffMult?: number;
   buffSeconds?: number;
+  /** True when the catch is a temporary income multiplier (golden vein). */
+  incomeBuff?: boolean;
+  /** Who caught the event: the player or the companion dragon. */
+  by?: CatchBy;
 }
 
 export interface StageDef {
@@ -180,6 +198,13 @@ export type AchievementMetric =
   | 'eventsCaught'
   | 'eventBuffs'
   | 'eventGold'
+  | 'companionLevel'
+  | 'companionCaught'
+  | 'rainDrops'
+  | 'rainPerfect'
+  | 'veinCaught'
+  | 'whaleCaught'
+  | 'offlineMaxSeconds'
   | 'playSeconds';
 
 export interface AchievementDef {
@@ -216,6 +241,12 @@ export interface GameState {
   eventsCaught: number;
   eventBuffs: number;
   eventGoldTotal: number;
+  companionCaught: number;
+  rainDrops: number;
+  rainPerfect: number;
+  veinCaught: number;
+  whaleCaught: number;
+  offlineMaxSeconds: number;
   maxStage: number;
   playSeconds: number;
   lastSeen: number;
@@ -262,6 +293,9 @@ export interface GameDerived {
   eventRewardMult: number;
   eventDurationMult: number;
   clickBuffMult: number;
+  incomeBuffMult: number;
+  companionLevel: number;
+  companionCatchChance: number;
 }
 
 export interface OfflineOffer {
@@ -297,6 +331,8 @@ export type GameEvent =
   | { type: 'evolution'; from: number; to: number }
   | { type: 'achievement'; id: string }
   | { type: 'prestige'; stars: number }
-  | { type: 'event-catch'; kind: EventKind; gold?: number; buffMult?: number; buffSeconds?: number }
+  | { type: 'event-catch'; kind: EventKind; gold?: number; buffMult?: number; buffSeconds?: number; incomeBuff?: boolean; by?: CatchBy }
   | { type: 'event-buff-end' }
+  | { type: 'income-buff-end' }
+  | { type: 'shower-end'; caught: number; total: number; perfect: boolean; buffMult?: number; buffSeconds?: number }
   | { type: 'notice'; text: string; tone: 'good' | 'bad' | 'info' };

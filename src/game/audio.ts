@@ -144,6 +144,47 @@ export class SoundManager {
     this.tone(1760, 0.09, { type: 'sine', vol: 0.08, delay: 0.07 });
   }
 
+  /** One meteor of a shower caught: short bright ping. */
+  showerDrop(): void {
+    if (!this.enabled) return;
+    const p = 1 + (Math.random() - 0.5) * 0.16;
+    this.tone(1480 * p, 0.045, { type: 'triangle', vol: 0.16, slideTo: 2100 * p });
+    this.tone(990 * p, 0.04, { type: 'square', vol: 0.06 });
+  }
+
+  /** All meteors of a shower caught. */
+  showerPerfect(): void {
+    if (!this.enabled) return;
+    [784, 988, 1175, 1568].forEach((f, i) => this.tone(f, 0.14, { type: 'triangle', vol: 0.2, delay: i * 0.07 }));
+    this.tone(1976, 0.3, { type: 'sine', vol: 0.16, delay: 0.28 });
+  }
+
+  /** Golden vein caught: rising golden whoosh. */
+  vein(): void {
+    if (!this.enabled) return;
+    this.tone(196, 0.3, { type: 'sawtooth', vol: 0.12, slideTo: 784 });
+    this.tone(523, 0.14, { type: 'triangle', vol: 0.18, delay: 0.1 });
+    this.tone(659, 0.14, { type: 'triangle', vol: 0.18, delay: 0.18 });
+    this.tone(784, 0.2, { type: 'triangle', vol: 0.2, delay: 0.26 });
+    this.tone(1568, 0.3, { type: 'sine', vol: 0.14, delay: 0.34 });
+  }
+
+  /** Companion dragon catches something: quick two-note chirp. */
+  companionCatch(): void {
+    if (!this.enabled) return;
+    this.tone(1320, 0.06, { type: 'triangle', vol: 0.16, slideTo: 1760 });
+    this.tone(1760, 0.1, { type: 'triangle', vol: 0.14, delay: 0.08 });
+  }
+
+  /** Sky whale caught: low horn plus a bright sparkle. */
+  whaleCatch(): void {
+    if (!this.enabled) return;
+    this.tone(98, 0.6, { type: 'triangle', vol: 0.22, slideTo: 196 });
+    this.tone(523, 0.1, { type: 'square', vol: 0.14, delay: 0.12 });
+    this.tone(784, 0.14, { type: 'triangle', vol: 0.18, delay: 0.2 });
+    this.tone(1568, 0.3, { type: 'sine', vol: 0.16, delay: 0.3 });
+  }
+
   evolve(): void {
     if (!this.enabled) return;
     const notes = [392, 523, 659, 784, 1047, 1319];
