@@ -4,7 +4,9 @@
 
 Всё работает в браузере, без бэкенда и внешних сервисов. Графика, звук и анимации создаются кодом прямо в браузере; шрифты лежат в сборке.
 
-**Превью:** [zolotaya-lapa-usqu01-preview.freebuff.site](https://zolotaya-lapa-usqu01-preview.freebuff.site)
+## Играть онлайн
+
+Постоянная ссылка: **[zolotaya-lapa-usqu01.freebuff.site](https://zolotaya-lapa-usqu01.freebuff.site)**. Игра открывается без входа в аккаунт; сохранение хранится в браузере.
 
 | Старт и обучение | Клики, частицы и награда |
 |---|---|
@@ -172,7 +174,7 @@ dragon-hoard/
 
 ## Деплой
 
-`npm run build` кладёт готовый сайт в `dragon-hoard/dist`. Для Freebuff Sites в корне рабочей папки (уровнем выше репозитория) лежат `deploy.json` и `site-worker.mjs`: они отдают содержимое `dist` как статику с SPA-фолбэком. Текущая сборка опубликована в превью-окружении: [zolotaya-lapa-usqu01-preview.freebuff.site](https://zolotaya-lapa-usqu01-preview.freebuff.site). Production-домен (`zolotaya-lapa-usqu01.freebuff.site`) не публиковался.
+`npm run build` кладёт готовый сайт в `dragon-hoard/dist`. Для Freebuff Sites в корне рабочей папки (уровнем выше репозитория) лежат `deploy.json` и `site-worker.mjs`: они отдают содержимое `dist` как статику с SPA-фолбэком. Текущая сборка опубликована в production по постоянной ссылке: [zolotaya-lapa-usqu01.freebuff.site](https://zolotaya-lapa-usqu01.freebuff.site).
 
 ## Лицензии
 
