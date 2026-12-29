@@ -1,0 +1,21 @@
+{
+  "name": "zolotaya-lapa",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Золотая Лапа — пиксельный кликер про древнего дракона",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 3000",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/pixelify-sans": "^6.0.0",
+    "@fontsource/tiny5": "^6.0.1"
+  },
+  "devDependencies": {
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
