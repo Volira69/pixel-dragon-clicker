@@ -222,11 +222,12 @@ export function rowsToCanvas(
 const matrixCanvasCache = new Map<string, HTMLCanvasElement>();
 
 /** Render a cached pixel-matrix sprite into a canvas. */
-export function getMatrixCanvas(key: string, rows: string[], palette: Record<string, string>): HTMLCanvasElement {
-  let canvas = matrixCanvasCache.get(key);
+export function getMatrixCanvas(key: string, rows: string[], palette: Record<string, string>, scale = 1): HTMLCanvasElement {
+  const cacheKey = `${key}@${scale}`;
+  let canvas = matrixCanvasCache.get(cacheKey);
   if (!canvas) {
-    canvas = rowsToCanvas(rows, palette);
-    matrixCanvasCache.set(key, canvas);
+    canvas = rowsToCanvas(rows, palette, scale);
+    matrixCanvasCache.set(cacheKey, canvas);
   }
   return canvas;
 }

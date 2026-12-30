@@ -65,7 +65,7 @@ const BRANCH_COLOR: Record<string, string> = {
 };
 
 // Tree layout: three branches, each with three lanes (spine, side, side).
-const TREE_W = 1740;
+const TREE_W = 2600;
 const TREE_H = 1050;
 const NODE_W = 158;
 const NODE_H = 58;
@@ -331,7 +331,7 @@ export class UI {
             <div>
               <div class="modal-kicker">ПРОКАЧКА</div>
               <h2 id="treeTitle">Древо дракона</h2>
-              <p class="modal-sub">Четыре полосы. Один очень жадный дракон. Нажмите на светящийся узел, чтобы купить его — некоторые узлы можно прокачивать несколько раз.</p>
+              <p class="modal-sub">Семь полос. Один очень жадный дракон. Нажмите на светящийся узел, чтобы купить его — некоторые узлы можно прокачивать несколько раз.</p>
             </div>
             <button class="px-btn icon-only modal-x" type="button" data-close aria-label="Закрыть древо">×</button>
           </header>
@@ -656,6 +656,10 @@ export class UI {
   }
 
   private handleEvent(event: GameEvent): void {
+    if (event.type === 'auto-click') {
+      this.scene.autoClickFeedback(event.crit, event.critTier);
+      return;
+    }
     if (event.type === 'evolution') {
       this.showEvolution(event.to);
       this.scene.celebrate(event.to);

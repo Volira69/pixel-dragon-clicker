@@ -310,7 +310,7 @@ export function drawIconCanvas(canvas: HTMLCanvasElement, icon: IconName): void 
   }
 
   const rows = ICONS[icon] ?? ICONS.root;
-  const src = rowsToCanvas(rows, PALETTE, 2);
+  const src = rowsToCanvas(rows, PALETTE, 4);
   canvas.width = src.width;
   canvas.height = src.height;
   ctx.imageSmoothingEnabled = false;

@@ -1068,5 +1068,5 @@ export function getDragonRows(stageIndex: number): string[] {
 
 export function getDragonCanvas(stageIndex: number): HTMLCanvasElement {
   const s = Math.max(0, Math.min(DRAGON_STAGE_COUNT - 1, Math.floor(stageIndex)));
-  return getMatrixCanvas(`dragon-${s}`, getDragonRows(s), DRAGON_PALETTES[s]);
+  return getMatrixCanvas(`dragon-${s}`, getDragonRows(s), DRAGON_PALETTES[s], 2);
 }

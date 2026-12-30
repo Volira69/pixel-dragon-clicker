@@ -933,6 +933,7 @@ const BUILDING_GENERATORS: Record<BuildingId, () => string[]> = {
   clocktower: makeClocktower,
   moon: makeMoon,
   starport: makeStarport,
+  warehouse: makeStarport,
 };
 
 const buildingRows = new Map<BuildingId, string[]>();
@@ -947,5 +948,5 @@ export function getBuildingRows(id: BuildingId): string[] {
 }
 
 export function getBuildingCanvas(id: BuildingId): HTMLCanvasElement {
-  return getMatrixCanvas(`building-${id}`, getBuildingRows(id), PALETTE);
+  return getMatrixCanvas(`building-${id}`, getBuildingRows(id), PALETTE, 2);
 }

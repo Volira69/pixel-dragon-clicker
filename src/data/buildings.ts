@@ -135,6 +135,16 @@ export const BUILDINGS: BuildingDef[] = [
     unlock: 'horde_13',
     sprite: 'starport',
   },
+  {
+    id: 'warehouse',
+    name: 'Галактический склад',
+    desc: 'Хранит золото между галактиками. Потерять его невозможно. Почти.',
+    baseCost: 50_000_000_000,
+    income: 12_000_000,
+    growth: 1.15,
+    unlock: 'horde_14',
+    sprite: 'starport',
+  },
 ];
 
 export const BUILDING_BY_ID: Record<BuildingId, BuildingDef> = BUILDINGS.reduce(

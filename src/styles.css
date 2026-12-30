@@ -2085,7 +2085,7 @@ kbd {
 .tree-canvas {
   position: relative;
   width: 100%;
-  min-width: 940px;
+  min-width: 2600px;
   height: clamp(520px, 66vh, 760px);
   height: clamp(520px, 66dvh, 760px);
 }

@@ -213,6 +213,7 @@ const SLOTS: Record<BuildingId, BuildingSlot> = {
   airship: { side: 1, fx: 0.66, dy: -0.18 },
   moon: { side: 1, fx: 0.9, dy: -0.33 },
   starport: { side: -1, fx: 0.62, dy: -0.3 },
+  warehouse: { side: -1, fx: 0.62, dy: -0.3 },
 };
 
 const BACK_ORDER: BuildingId[] = ['alchemy', 'forge', 'clocktower', 'volcano', 'starport', 'moon', 'airship'];
@@ -555,6 +556,16 @@ export class Scene {
     this.handleClickFeedback(res, r.x + r.w / 2, r.y + r.h * 0.45);
   }
 
+  /** Visual-only feedback for automatic clicks (no sound, smaller burst). */
+  autoClickFeedback(crit: boolean, critTier?: number): void {
+    const r = this.layout.dragonRect;
+    if (r.w <= 0) return;
+    this.dragonKick = crit ? 1.0 : 0.6;
+    const tier = critTier ?? 1;
+    const coinCount = crit ? (tier >= 5 ? 24 : tier >= 3 ? 14 : 6) : 3;
+    this.spawnCoinBurst(r.x + r.w / 2, r.y + r.h * 0.45, coinCount, crit);
+  }
+
   private handleClickFeedback(res: ClickResult, x: number, y: number): void {
     const L = this.layout;
     const r = L.dragonRect;
@@ -566,7 +577,8 @@ export class Scene {
     this.dragonKick = 1;
     this.audio.click(res.crit);
 
-    const coinCount = res.crit ? 18 : 8;
+    const tier = res.crit ? (res.critTier ?? 1) : 1;
+    const coinCount = res.crit ? (tier >= 5 ? 40 : tier >= 3 ? 24 : 18) : 8;
     this.spawnCoinBurst(ox, oy, coinCount, res.crit);
     const sparkCount = res.crit ? 20 : 9;
     for (let i = 0; i < sparkCount; i++) {
@@ -2579,24 +2591,24 @@ export class Scene {
       const count = this.engine.state.buildings[id];
       if (count <= 0) continue;
       const spr = getBuildingCanvas(id);
-      const pos = this.buildingPos(id, spr.width);
+      const pos = this.buildingPos(id, spr.width / 2); // halved because sprite is 2× larger
       let bob = 0;
       if (id === 'airship') bob = Math.round(Math.sin(t * 1.6 + 0.3) * 2);
       else if (id === 'moon') bob = Math.round(Math.sin(t * 1.25 + 1.4) * 1.4);
       else if (id === 'starport') bob = Math.round(Math.sin(t * 1.1 + 0.8) * 1.5);
-      const dx = Math.round(pos.x - spr.width / 2);
-      const dy = Math.round(pos.baseY - spr.height) + bob;
+      const dx = Math.round(pos.x - spr.width / 4); // half the original offset
+      const dy = Math.round(pos.baseY - spr.height / 2) + bob; // half height
       // soft pixel shadow for grounded buildings
       if (!AIRBORNE.has(id)) {
         g.save();
         g.globalAlpha = 0.28;
         g.fillStyle = '#0b071d';
-        const sw = Math.floor(spr.width * 0.44);
+        const sw = Math.floor(spr.width / 2 * 0.44); // half the original shadow width
         g.fillRect(pos.x - sw, pos.baseY - 1, sw * 2, 2);
         g.fillRect(pos.x - sw + 3, pos.baseY + 1, sw * 2 - 6, 1);
         g.restore();
       }
-      g.drawImage(spr, dx, dy);
+      g.drawImage(spr, dx, dy, spr.width / 2, spr.height / 2);
       this.drawBuildingEffects(g, id, dx, dy, count, t);
       this.drawBadge(g, `x${badgeCount(count)}`, pos.x, Math.round(pos.baseY) + 3);
     }
@@ -2789,8 +2801,8 @@ export class Scene {
 
   private drawDragon(g: CanvasRenderingContext2D, L: Layout, stage: number, t: number): void {
     const spr = getDragonCanvas(stage);
-    const w = spr.width;
-    const h = spr.height;
+    const w = spr.width / 2; // halved because sprite is 2× larger
+    const h = spr.height / 2;
     const kick = this.dragonKick;
     const bobAmp = DRAGON_BOB[Math.min(stage, DRAGON_BOB.length - 1)];
     const bob = Math.round(Math.sin(t * (HOVER_STAGES.has(stage) ? 1.5 : 2.2) + (stage === 0 ? 0.4 : 0)) * bobAmp);
@@ -2808,7 +2820,7 @@ export class Scene {
     // hover brackets
     if (this.hover) this.drawBrackets(g, x, y, w, h, 3, '#fff3a8');
 
-    g.drawImage(spr, x, y);
+    g.drawImage(spr, x, y, w, h);
 
     // small idle crown glints / star twinkles for the last stages
     if (stage >= 4) {

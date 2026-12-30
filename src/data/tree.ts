@@ -8,8 +8,8 @@ export const TREE_BRANCHES: { id: Exclude<TreeNodeDef['branch'], 'root'>; title:
   { id: 'horde', title: 'Стая', note: 'постройки, доход и клик' },
 ];
 
-/** Layout hint for the UI: every branch has four sub-columns (lanes). */
-export const TREE_LANES = 4;
+/** Layout hint for the UI: every branch now has seven sub-columns (lanes). */
+export const TREE_LANES = 7;
 
 interface NodeInput {
   id: string;
@@ -26,7 +26,10 @@ interface NodeInput {
   rungs?: number;
 }
 
-const N = (n: NodeInput): TreeNodeDef => n;
+const N = (n: NodeInput): TreeNodeDef => ({
+  ...n,
+  rungs: n.rungs ?? (n.unlock ? 1 : 3),
+});
 
 const CLAW_NODES: TreeNodeDef[] = [
   // Main spine
@@ -49,6 +52,8 @@ const CLAW_NODES: TreeNodeDef[] = [
   N({ id: 'claw_c5', name: 'Коронный удар', desc: '×1,5 к силе критического клика.', cost: 40_000_000_000, branch: 'claw', tier: 6, lane: 1, requires: ['claw_c4'], icon: 'crown', effect: { critMultMult: 1.5 } }),
   N({ id: 'claw_c6', name: 'Золотая лихорадка', desc: '×1,5 к золоту за критический клик.', cost: 3_840_000_000_000, branch: 'claw', tier: 7, lane: 1, requires: ['claw_c5'], icon: 'bolt', effect: { critGoldMult: 1.5 } }),
   N({ id: 'claw_c7', name: 'Глаз бури', desc: '+5% к шансу критического клика.', cost: 60_000_000_000_000, branch: 'claw', tier: 8, lane: 1, requires: ['claw_c6'], icon: 'eye', effect: { critChance: 0.05 } }),
+  N({ id: 'claw_mega', name: 'Мега крит', desc: '10% шанс, что крит станет мега-критом: ×3 к золоту. Можно прокачать несколько раз.', cost: 10_000_000, branch: 'claw', tier: 6, lane: 1, requires: ['claw_c5'], icon: 'crit', effect: { megaCritChance: 0.1, megaCritMult: 3 }, rungs: 3 }),
+  N({ id: 'claw_ultra', name: 'Ультра крит', desc: '5% шанс, что мега-крит станет ультра-критом: ×5 к золоту. Можно прокачать несколько раз.', cost: 1_000_000_000, branch: 'claw', tier: 8, lane: 1, requires: ['claw_mega'], icon: 'crown', effect: { ultraCritChance: 0.05, ultraCritMult: 5 }, rungs: 3 }),
 
   // Strength lane, then click-of-income rewards
   N({ id: 'claw_s1', name: 'Золотой коготь', desc: '+2 к базовому золоту за клик.', cost: 25_000, branch: 'claw', tier: 2, lane: 2, requires: ['claw_2'], icon: 'claw', effect: { clickAdd: 2 } }),
@@ -71,6 +76,11 @@ const CLAW_NODES: TreeNodeDef[] = [
   N({ id: 'claw_e5', name: 'Эхо удара', desc: 'Каждый 10-й клик приносит ещё на +1 множитель.', cost: 600_000_000, branch: 'claw', tier: 7, lane: 3, requires: ['claw_5'], icon: 'bolt', effect: { clickEchoAdd: 1 } }),
   N({ id: 'claw_e6', name: 'Многоголосое эхо', desc: 'Каждый 10-й клик приносит ещё на +1 множитель. Можно прокачать несколько раз.', cost: 30_000_000_000, branch: 'claw', tier: 9, lane: 3, requires: ['claw_e5'], icon: 'bolt', effect: { clickEchoAdd: 1 }, rungs: 3 }),
   N({ id: 'claw_e7', name: 'Усиление когтя', desc: '+30 к базовому золоту за клик. Можно прокачать несколько раз.', cost: 50_000_000_000_000, branch: 'claw', tier: 13, lane: 2, requires: ['claw_r6'], icon: 'paw', effect: { clickAdd: 30 }, rungs: 3 }),
+  N({ id: 'claw_m1', name: 'Клик из дохода', desc: '+0,2 к множителю клика из дохода. Можно прокачать несколько раз.', cost: 4_000_000_000, branch: 'claw', tier: 5, lane: 3, requires: ['claw_2'], icon: 'claw', effect: { clickMultAdd: 0.2 }, rungs: 3 }),
+  N({ id: 'claw_l4', name: 'Лапа 5-й полосы', desc: '+1 к базовому золоту за клик. Можно прокачать несколько раз.', cost: 100_000, branch: 'claw', tier: 3, lane: 4, requires: ['claw_1'], icon: 'claw', effect: { clickAdd: 1 }, rungs: 3 }),
+  N({ id: 'claw_l5', name: 'Лапа 6-й полосы', desc: '+2% к шансу критического клика. Можно прокачать несколько раз.', cost: 500_000, branch: 'claw', tier: 4, lane: 5, requires: ['claw_3'], icon: 'crit', effect: { critChance: 0.02 }, rungs: 3 }),
+  N({ id: 'claw_l6', name: 'Лапа 7-й полосы', desc: '+0,1 к золоту критического клика. Можно прокачать несколько раз.', cost: 2_000_000, branch: 'claw', tier: 5, lane: 6, requires: ['claw_c2'], icon: 'bolt', effect: { critGoldMultAdd: 0.1 }, rungs: 3 }),
+  N({ id: 'claw_auto', name: 'Автокликер', desc: 'Дракон кликает сам: +5 кликов в секунду. Бонусы к кликам тоже работают.', cost: 500_000, branch: 'claw', tier: 4, lane: 4, requires: ['claw_2'], icon: 'claw', effect: { autoClick: 5 }, rungs: 5 }),
 ];
 
 const WEALTH_NODES: TreeNodeDef[] = [
@@ -119,6 +129,9 @@ const WEALTH_NODES: TreeNodeDef[] = [
   N({ id: 'wealth_f4', name: 'Доходный поток', desc: '+10 золота в секунду. Можно прокачать несколько раз.', cost: 80_000_000, branch: 'wealth', tier: 9, lane: 3, requires: ['wealth_f3'], icon: 'coin', effect: { incomeAdd: 10 }, rungs: 4 }),
   N({ id: 'wealth_f5', name: 'Вечный блеск', desc: 'Бонусы «ко всему золоту» ещё на 30% сильнее.', cost: 1_200_000_000, branch: 'wealth', tier: 11, lane: 3, requires: ['wealth_f4'], icon: 'sun', effect: { allBonusMult: 0.3 } }),
   N({ id: 'wealth_f6', name: 'Всемирная биржа', desc: '×1,3 к доходу всех построек. Можно прокачать дважды.', cost: 800_000_000_000_000, branch: 'wealth', tier: 13, lane: 1, requires: ['wealth_a5'], icon: 'coin', effect: { incomeMult: 1.3 }, rungs: 2 }),
+  N({ id: 'wealth_l4', name: 'Казна 5-й полосы', desc: '+5% ко всему золоту. Можно прокачать несколько раз.', cost: 100_000, branch: 'wealth', tier: 3, lane: 4, requires: ['wealth_1'], icon: 'coin', effect: { allBonus: 0.05 }, rungs: 3 }),
+  N({ id: 'wealth_l5', name: 'Казна 6-й полосы', desc: '+0,1 к множителю оффлайна. Можно прокачать несколько раз.', cost: 500_000, branch: 'wealth', tier: 4, lane: 5, requires: ['wealth_f3'], icon: 'clock', effect: { offlineRateMult: 1.1 }, rungs: 3 }),
+  N({ id: 'wealth_l6', name: 'Казна 7-й полосы', desc: '+0,1 к множителю бонусов. Можно прокачать несколько раз.', cost: 2_000_000, branch: 'wealth', tier: 5, lane: 6, requires: ['wealth_f1'], icon: 'sun', effect: { allBonusMult: 0.1 }, rungs: 3 }),
 ];
 
 const HORDE_NODES: TreeNodeDef[] = [
@@ -136,6 +149,7 @@ const HORDE_NODES: TreeNodeDef[] = [
   N({ id: 'horde_11', name: 'Башенные часы', desc: 'Открывает постройку «Часовая башня».', cost: 80_000_000_000, branch: 'horde', tier: 10, lane: 0, requires: ['horde_10'], icon: 'building:clocktower', unlock: 'clocktower' }),
   N({ id: 'horde_12', name: 'Лунная лицензия', desc: 'Открывает постройку «Лунная таможня».', cost: 5_120_000_000_000, branch: 'horde', tier: 11, lane: 0, requires: ['horde_11'], icon: 'building:moon', unlock: 'moon' }),
   N({ id: 'horde_13', name: 'Звёздная пристань', desc: 'Открывает постройку «Звёздная пристань».', cost: 40_000_000_000_000, branch: 'horde', tier: 12, lane: 0, requires: ['horde_12'], icon: 'building:starport', unlock: 'starport' }),
+  N({ id: 'horde_14', name: 'Галактический склад', desc: 'Открывает постройку «Галактический склад».', cost: 400_000_000_000_000, branch: 'horde', tier: 13, lane: 0, requires: ['horde_13'], icon: 'building:warehouse', unlock: 'warehouse' }),
 
   // Upgrade lane: ×2 income for each building
   N({ id: 'horde_u1', name: 'Гнездовой уют', desc: '×2 к доходу тёплых гнёзд.', cost: 50, branch: 'horde', tier: 1, lane: 1, requires: ['horde_1'], icon: 'heart', effect: { buildingMult: { nest: 2 } } }),
@@ -152,12 +166,15 @@ const HORDE_NODES: TreeNodeDef[] = [
   N({ id: 'horde_u12', name: 'Галактический фрахт', desc: '×1,5 к доходу звёздных пристаней.', cost: 200_000_000_000_000, branch: 'horde', tier: 12, lane: 1, requires: ['horde_12'], icon: 'building:starport', effect: { buildingMult: { starport: 1.5 } } }),
 
   // Natural-income lane (lane 3)
-  N({ id: 'horde_f1', name: 'Природный приток', desc: '+2 золота в секунду. Можно прокачать несколько раз.', cost: 60, branch: 'horde', tier: 2, lane: 3, requires: ['horde_2'], icon: 'heart', effect: { incomeAdd: 2 }, rungs: 3 }),
-  N({ id: 'horde_f2', name: 'Торговая жила', desc: '+5 золота в секунду.', cost: 2_000, branch: 'horde', tier: 5, lane: 3, requires: ['horde_f1'], icon: 'coin', effect: { incomeAdd: 5 } }),
-  N({ id: 'horde_f3', name: 'Копатель прибыли', desc: '+8 золота в секунду. Можно прокачать несколько раз.', cost: 50_000_000, branch: 'horde', tier: 8, lane: 3, requires: ['horde_f2'], icon: 'paw', effect: { incomeAdd: 8 }, rungs: 4 }),
+  N({ id: 'horde_f1', name: 'Природный приток', desc: '+2% к доходу всех построек. Можно прокачать несколько раз.', cost: 60, branch: 'horde', tier: 2, lane: 3, requires: ['horde_2'], icon: 'heart', effect: { incomeBonus: 0.02 }, rungs: 3 }),
+  N({ id: 'horde_f2', name: 'Торговая жила', desc: '+5% к доходу всех построек.', cost: 2_000, branch: 'horde', tier: 5, lane: 3, requires: ['horde_f1'], icon: 'coin', effect: { incomeBonus: 0.05 } }),
+  N({ id: 'horde_f3', name: 'Копатель прибыли', desc: '+8% к доходу всех построек. Можно прокачать несколько раз.', cost: 50_000_000, branch: 'horde', tier: 8, lane: 3, requires: ['horde_f2'], icon: 'paw', effect: { incomeBonus: 0.08 }, rungs: 4 }),
   N({ id: 'horde_f4', name: 'Клик из дохода', desc: '+0,2 к множителю клика.', cost: 4_000_000_000, branch: 'horde', tier: 10, lane: 3, requires: ['horde_f3'], icon: 'claw', effect: { clickMultAdd: 0.2 } }),
-  N({ id: 'horde_f5', name: 'Стальной приток', desc: '+15 золота в секунду. Можно прокачать несколько раз.', cost: 60_000_000_000, branch: 'horde', tier: 12, lane: 3, requires: ['horde_f4'], icon: 'paw', effect: { incomeAdd: 15 }, rungs: 3 }),
+  N({ id: 'horde_f5', name: 'Стальной приток', desc: '+15% к доходу всех построек. Можно прокачать несколько раз.', cost: 60_000_000_000, branch: 'horde', tier: 12, lane: 3, requires: ['horde_f4'], icon: 'paw', effect: { incomeBonus: 0.15 }, rungs: 3 }),
   N({ id: 'horde_f6', name: 'Галактический склад', desc: '×1,3 к доходу звёздной пристани. Можно прокачать дважды.', cost: 700_000_000_000_000, branch: 'horde', tier: 13, lane: 1, requires: ['horde_u12'], icon: 'building:starport', effect: { buildingMult: { starport: 1.3 } }, rungs: 2 }),
+  N({ id: 'horde_l4', name: 'Стая 5-й полосы', desc: '+2% к доходу всех построек. Можно прокачать несколько раз.', cost: 100_000, branch: 'horde', tier: 3, lane: 4, requires: ['horde_2'], icon: 'heart', effect: { incomeBonus: 0.02 }, rungs: 3 }),
+  N({ id: 'horde_l5', name: 'Стая 6-й полосы', desc: '+0,1 к множителю клика. Можно прокачать несколько раз.', cost: 500_000, branch: 'horde', tier: 4, lane: 5, requires: ['horde_3'], icon: 'claw', effect: { clickMultAdd: 0.1 }, rungs: 3 }),
+  N({ id: 'horde_l6', name: 'Стая 7-й полосы', desc: '+0,1 к множителю крита. Можно прокачать несколько раз.', cost: 2_000_000, branch: 'horde', tier: 5, lane: 6, requires: ['horde_4'], icon: 'crit', effect: { critMultAdd: 0.1 }, rungs: 3 }),
 ];
 
 export const TREE_NODES: TreeNodeDef[] = [
