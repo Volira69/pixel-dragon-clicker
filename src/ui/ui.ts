@@ -331,7 +331,7 @@ export class UI {
             <div>
               <div class="modal-kicker">ПРОКАЧКА</div>
               <h2 id="treeTitle">Древо дракона</h2>
-              <p class="modal-sub">Три ветки. Один очень жадный дракон. Нажмите на светящийся узел, чтобы купить его.</p>
+              <p class="modal-sub">Четыре полосы. Один очень жадный дракон. Нажмите на светящийся узел, чтобы купить его — некоторые узлы можно прокачивать несколько раз.</p>
             </div>
             <button class="px-btn icon-only modal-x" type="button" data-close aria-label="Закрыть древо">×</button>
           </header>
