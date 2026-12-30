@@ -2282,6 +2282,23 @@ kbd {
   letter-spacing: 0.4px;
 }
 
+.rung-mark {
+  display: inline-block;
+  flex: 0 0 auto;
+  padding: 0 4px;
+  height: 14px;
+  line-height: 14px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--cream);
+  background: var(--gold);
+  border: 1px solid #fff0a8;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #8d5316;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
 .tree-node[data-state='locked'] {
   opacity: 0.55;
   filter: saturate(0.35);

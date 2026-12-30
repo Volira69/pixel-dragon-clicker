@@ -145,6 +145,20 @@ export interface TreeEffect {
   eventFreqMult?: number;
   eventRewardMult?: number;
   eventDurationMult?: number;
+  /** Additive click multiplier (applied as 1 + sum of all such values). */
+  clickMultAdd?: number;
+  /** Additive crit multiplier (applied as 1 + sum). */
+  critMultAdd?: number;
+  /** Additive crit gold multiplier (applied as 1 + sum). */
+  critGoldMultAdd?: number;
+  /** Multiplier on the sum of all-bonus nodes (applied as 1 + sum). */
+  allBonusMult?: number;
+  /** Flat income per second added to the total, not per building. */
+  incomeAdd?: number;
+  /** Multiplier on the offline income rate. */
+  offlineRateMult?: number;
+  /** Added to the every-10th-click echo multiplier. */
+  clickEchoAdd?: number;
 }
 
 export interface TreeNodeDef {
@@ -160,6 +174,8 @@ export interface TreeNodeDef {
   icon: IconName;
   unlock?: BuildingId;
   effect?: TreeEffect;
+  /** How many times this node can be bought (1 = one-time purchase). */
+  rungs?: number;
 }
 
 export interface EternalDef {
@@ -248,6 +264,7 @@ export interface GameState {
   whaleCaught: number;
   offlineMaxSeconds: number;
   maxStage: number;
+  nodeRings: Record<string, number>;
   playSeconds: number;
   lastSeen: number;
 }
@@ -261,6 +278,13 @@ export interface GameDerived {
   clickMult: number;
   clickOfIncome: number;
   clickEcho: number;
+  clickMultAdd: number;
+  critMultAdd: number;
+  critGoldMultAdd: number;
+  allBonusMult: number;
+  incomeAdd: number;
+  offlineRateMult: number;
+  clickEchoAdd: number;
   globalMult: number;
   buildingMult: number;
   critChance: number;

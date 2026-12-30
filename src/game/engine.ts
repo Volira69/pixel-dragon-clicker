@@ -14,7 +14,7 @@ import {
 } from '../data/eternal';
 import { EVENT_BY_ID } from '../data/events';
 import { PRESTIGE_MIN_RUN_GOLD, STAGES, stageIndexForGold, stageMultiplier } from '../data/stages';
-import { TREE_NODES, TREE_NODE_BY_ID } from '../data/tree';
+import { RUNG_GROWTH, TREE_NODES, TREE_NODE_BY_ID } from '../data/tree';
 import type {
   ActionResult,
   AchievementDef,
@@ -102,6 +102,7 @@ export function createInitialState(sound = true): GameState {
     whaleCaught: 0,
     offlineMaxSeconds: 0,
     maxStage: 0,
+    nodeRings: {},
     playSeconds: 0,
     lastSeen: Date.now(),
   };
@@ -187,11 +188,18 @@ export class GameEngine {
     let costMultProd = 1;
     let clickOfIncome = 0;
     let clickEcho = 1;
+    let clickEchoAdd = 0;
     let offlineRateAdd = 0;
     let offlineCapAdd = 0;
     let eventFreqMult = 1;
     let eventRewardMult = 1;
     let eventDurationMult = 1;
+    let clickMultAdd = 0;
+    let critMultAdd = 0;
+    let critGoldMultAdd = 0;
+    let allBonusMult = 0;
+    let incomeAdd = 0;
+    let offlineRateMult = 1;
     const specific = zeroBuildings();
     for (const id of BUILDING_IDS) specific[id] = 1;
 
@@ -208,28 +216,38 @@ export class GameEngine {
       else if (node.branch === 'horde') hordeNodes += 1;
       const e = node.effect;
       if (!e) continue;
-      if (e.clickAdd) clickAddSum += e.clickAdd;
-      if (e.clickMult) clickMultProd *= e.clickMult;
-      if (e.critChance) critChanceAdd += e.critChance;
-      if (e.critMultMult) critMultProd *= e.critMultMult;
-      if (e.critGoldMult) critGoldProd *= e.critGoldMult;
-      if (e.allBonus) allBonusSum += e.allBonus;
-      if (e.allMult) allMultProd *= e.allMult;
-      if (e.incomeBonus) incomeBonusSum += e.incomeBonus;
-      if (e.incomeMult) incomeMultProd *= e.incomeMult;
-      if (e.costMult) costMultProd *= e.costMult;
-      if (e.clickOfIncome) clickOfIncome += e.clickOfIncome;
-      if (e.clickEcho) clickEcho = Math.max(clickEcho, e.clickEcho);
-      if (e.offlineRateAdd) offlineRateAdd += e.offlineRateAdd;
-      if (e.offlineCapAdd) offlineCapAdd += e.offlineCapAdd;
-      if (e.eventFreqMult) eventFreqMult *= e.eventFreqMult;
-      if (e.eventRewardMult) eventRewardMult *= e.eventRewardMult;
-      if (e.eventDurationMult) eventDurationMult *= e.eventDurationMult;
-      if (e.buildingMult) {
-        for (const key of Object.keys(e.buildingMult) as BuildingId[]) {
-          const mult = e.buildingMult[key];
-          if (mult) specific[key] *= mult;
+      const rings = s.nodeRings[node.id] ?? 1;
+      for (let r = 0; r < rings; r++) {
+        if (e.clickAdd) clickAddSum += e.clickAdd;
+        if (e.clickMult) clickMultProd *= e.clickMult;
+        if (e.critChance) critChanceAdd += e.critChance;
+        if (e.critMultMult) critMultProd *= e.critMultMult;
+        if (e.critGoldMult) critGoldProd *= e.critGoldMult;
+        if (e.allBonus) allBonusSum += e.allBonus;
+        if (e.allMult) allMultProd *= e.allMult;
+        if (e.incomeBonus) incomeBonusSum += e.incomeBonus;
+        if (e.incomeMult) incomeMultProd *= e.incomeMult;
+        if (e.costMult) costMultProd *= e.costMult;
+        if (e.clickOfIncome) clickOfIncome += e.clickOfIncome;
+        if (e.clickEcho) clickEcho = Math.max(clickEcho, e.clickEcho);
+        if (e.offlineRateAdd) offlineRateAdd += e.offlineRateAdd;
+        if (e.offlineCapAdd) offlineCapAdd += e.offlineCapAdd;
+        if (e.eventFreqMult) eventFreqMult *= e.eventFreqMult;
+        if (e.eventRewardMult) eventRewardMult *= e.eventRewardMult;
+        if (e.eventDurationMult) eventDurationMult *= e.eventDurationMult;
+        if (e.buildingMult) {
+          for (const key of Object.keys(e.buildingMult) as BuildingId[]) {
+            const mult = e.buildingMult[key];
+            if (mult) specific[key] *= mult;
+          }
         }
+        if (e.clickMultAdd) clickMultAdd += e.clickMultAdd;
+        if (e.critMultAdd) critMultAdd += e.critMultAdd;
+        if (e.critGoldMultAdd) critGoldMultAdd += e.critGoldMultAdd;
+        if (e.allBonusMult) allBonusMult += e.allBonusMult;
+        if (e.incomeAdd) incomeAdd += e.incomeAdd;
+        if (e.offlineRateMult) offlineRateMult *= e.offlineRateMult;
+        if (e.clickEchoAdd) clickEchoAdd += e.clickEchoAdd;
       }
     }
 
@@ -257,18 +275,18 @@ export class GameEngine {
       eternalMult *
       stageMult *
       achievementMult *
-      (1 + allBonusSum) * allMultProd * companionBonus;
+      (1 + allBonusSum * (1 + allBonusMult)) * allMultProd * companionBonus;
     const buildingMult =
       globalMult * (1 + incomeBonusSum) * incomeMultProd * (1 + 0.15 * et.rich_vein);
-    const clickMult = globalMult * clickMultProd * (1 + 0.2 * et.sharp_claws);
+    const clickMult = globalMult * clickMultProd * (1 + clickMultAdd) * (1 + 0.2 * et.sharp_claws);
 
     const baseClick = 1 + clickAddSum + et.strong_paw;
     const critChance = Math.min(
       CRIT_CHANCE_CAP,
       BASE_CRIT_CHANCE + critChanceAdd + et.dragon_luck * 0.02,
     );
-    const critMult = BASE_CRIT_MULT * critMultProd;
-    const critGoldMult = critGoldProd * (1 + 0.15 * et.crit_fang);
+    const critMult = BASE_CRIT_MULT * critMultProd * (1 + critMultAdd);
+    const critGoldMult = critGoldProd * (1 + 0.15 * et.crit_fang) * (1 + critGoldMultAdd);
     const costFactor = Math.max(0.2, costMultProd * Math.pow(0.97, et.haggle));
 
     const unitIncome = {} as Record<BuildingId, number>;
@@ -284,6 +302,8 @@ export class GameEngine {
     // Golden vein: temporary income multiplier for every building.
     incomePerSec *= this.incomeBuffMult;
     for (const id of BUILDING_IDS) unitIncome[id] *= this.incomeBuffMult;
+    // Flat income added once, not multiplied by the vein.
+    incomePerSec += incomeAdd;
 
     const unlocked = {} as Record<BuildingId, boolean>;
     let unlockedBuildings = 0;
@@ -299,7 +319,10 @@ export class GameEngine {
       ? Math.max(1, Math.floor(10 * Math.cbrt(s.totalRunGold / PRESTIGE_MIN_RUN_GOLD) * starBoost))
       : 0;
 
-    const offlineRate = Math.min(1, BASE_OFFLINE_RATE + 0.1 * et.full_belly + offlineRateAdd);
+    const offlineRate = Math.min(
+      1,
+      (BASE_OFFLINE_RATE + 0.1 * et.full_belly + offlineRateAdd) * offlineRateMult,
+    );
     const offlineCapHours =
       BASE_OFFLINE_CAP_HOURS + 2 * et.full_belly + 2 * et.deep_dream + offlineCapAdd;
 
@@ -349,7 +372,15 @@ export class GameEngine {
       incomeBuffMult: this.incomeBuffMult,
       companionLevel: et.companion,
       companionCatchChance: Math.min(0.8, 0.08 * et.companion),
+      clickMultAdd,
+      critMultAdd,
+      critGoldMultAdd,
+      allBonusMult,
+      incomeAdd,
+      offlineRateMult,
+      clickEchoAdd,
     };
+    this.derived.clickEcho = clickEcho + clickEchoAdd;
   }
 
   private achievementValue(def: AchievementDef): number {
@@ -482,6 +513,24 @@ export class GameEngine {
     const nodes: Record<string, boolean> = {};
     for (const node of TREE_NODES) nodes[node.id] = node.id === 'root' ? true : rawNodes[node.id] === true;
 
+    const rawNodeRings = (parsed.nodeRings ?? {}) as Record<string, unknown>;
+    const nodeRings: Record<string, number> = {};
+    for (const node of TREE_NODES) {
+      if (node.id === 'root') { nodeRings[node.id] = 0; continue; }
+      if (nodes[node.id]) {
+        if (node.rungs && node.rungs > 1) {
+          nodeRings[node.id] = Math.min(
+            Math.max(1, intNonNegative(rawNodeRings[node.id], 1)),
+            node.rungs,
+          );
+        } else {
+          nodeRings[node.id] = 1;
+        }
+      } else {
+        nodeRings[node.id] = 0;
+      }
+    }
+
     const buildings = zeroBuildings();
     const rawBuildings = (parsed.buildings ?? {}) as Record<string, unknown>;
     for (const id of BUILDING_IDS) buildings[id] = Math.min(1_000_000_000, intNonNegative(rawBuildings[id], 0));
@@ -537,6 +586,7 @@ export class GameEngine {
       whaleCaught: intNonNegative(parsed.whaleCaught, 0),
       offlineMaxSeconds: finiteNonNegative(parsed.offlineMaxSeconds, 0),
       maxStage: intNonNegative(parsed.maxStage, 0),
+      nodeRings,
       playSeconds: finiteNonNegative(parsed.playSeconds, 0),
       lastSeen: finiteNonNegative(parsed.lastSeen, Date.now()),
     };
@@ -882,29 +932,43 @@ export class GameEngine {
   getNodeCost(nodeOrId: string | TreeNodeDef): number {
     const node = typeof nodeOrId === 'string' ? TREE_NODE_BY_ID[nodeOrId] : nodeOrId;
     if (!node) return 0;
-    return Math.ceil(node.cost * this.derived.treeCostFactor - 1e-9);
+    const rings = this.state.nodeRings[node.id] ?? 0;
+    const nextRung = rings + 1;
+    const rungCost = node.cost * Math.pow(RUNG_GROWTH, nextRung - 1);
+    return Math.ceil(rungCost * this.derived.treeCostFactor - 1e-9);
   }
 
   canBuyNode(id: string): boolean {
+    if (id === 'root') return false;
     const node = TREE_NODE_BY_ID[id];
-    return !!node && !this.state.nodes[id] && node.requires.every((req) => this.state.nodes[req]);
+    if (!node) return false;
+    if (!node.requires.every((req) => this.state.nodes[req])) return false;
+    const rungs = node.rungs ?? 1;
+    if (rungs <= 1) return !this.state.nodes[id];
+    const rings = this.state.nodeRings[id] ?? 0;
+    if (rings === 0) return !this.state.nodes[id];
+    return this.state.nodes[id] && rings < rungs;
   }
 
   buyNode(id: string): ActionResult {
+    if (id === 'root') return { ok: false, reason: 'Основа уже с вами.' };
     const node = TREE_NODE_BY_ID[id];
     if (!node) return { ok: false, reason: 'Такого узла нет.' };
-    if (this.state.nodes[id]) return { ok: false, reason: 'Этот узел уже сияет.' };
     if (!node.requires.every((req) => this.state.nodes[req])) {
       const missing = node.requires.find((req) => !this.state.nodes[req]);
       const missingName = missing ? TREE_NODE_BY_ID[missing]?.name : '';
       return { ok: false, reason: `Сначала откройте узел «${missingName ?? 'предыдущий'}».` };
     }
+    const rungs = node.rungs ?? 1;
+    const currentRings = this.state.nodeRings[id] ?? 0;
+    if (currentRings >= rungs) return { ok: false, reason: 'Этот узел уже полностью прокачан.' };
     const cost = this.getNodeCost(node);
     if (this.state.gold + 1e-6 < cost) {
       return { ok: false, reason: 'Не хватает золота на этот узел.' };
     }
     this.state.gold = Math.max(0, this.state.gold - cost);
     this.state.nodes[id] = true;
+    this.state.nodeRings[id] = currentRings + 1;
     this.progress(true);
     this.structRev++;
     this.notify();

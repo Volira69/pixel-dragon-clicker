@@ -65,12 +65,12 @@ const BRANCH_COLOR: Record<string, string> = {
 };
 
 // Tree layout: three branches, each with three lanes (spine, side, side).
-const TREE_W = 1530;
-const TREE_H = 990;
+const TREE_W = 1740;
+const TREE_H = 1050;
 const NODE_W = 158;
 const NODE_H = 58;
-const LANE_STEP = 166;
-const BRANCH_X: Record<string, number> = { claw: 8, wealth: 520, horde: 1032 };
+const LANE_STEP = 140;
+const BRANCH_X: Record<string, number> = { claw: 8, wealth: 580, horde: 1152 };
 const ROOT_X = 686;
 const ROOT_Y = 10;
 const ROW_Y0 = 126;
@@ -1426,9 +1426,15 @@ export class UI {
   }
 
   private nodeState(node: TreeNodeDef): 'owned' | 'available' | 'locked' {
-    if (this.engine.hasNode(node.id)) return 'owned';
-    if (node.requires.every((r) => this.engine.hasNode(r))) return 'available';
-    return 'locked';
+    if (node.id === 'root') return 'owned';
+    if (!this.engine.hasNode(node.id)) {
+      if (node.requires.every((r) => this.engine.hasNode(r))) return 'available';
+      return 'locked';
+    }
+    const rungs = node.rungs ?? 1;
+    const rings = this.engine.state.nodeRings[node.id] ?? 0;
+    if (rings >= rungs) return 'owned';
+    return 'available';
   }
 
   private renderTree(force = false): void {
@@ -1471,12 +1477,22 @@ export class UI {
     const nodes = TREE_NODES.map((node) => {
       const pos = this.nodePos(node);
       const state = this.nodeState(node);
-      const afford = state === 'available' && gold + 1e-6 >= node.cost;
+      const afford = state === 'available' && gold + 1e-6 >= this.engine.getNodeCost(node);
       const branchColor = BRANCH_COLOR[node.branch] ?? '#ffc83d';
       let meta: string;
-      if (state === 'owned') meta = `<span class="owned-mark">${node.id === 'root' ? 'ОСНОВА' : 'КУПЛЕНО'}</span>`;
-      else if (state === 'available') meta = `<span class="coin-dot"></span>${formatNumber(this.engine.getNodeCost(node))} золота`;
-      else {
+      if (state === 'owned') {
+        if (node.id === 'root') meta = `<span class="owned-mark">ОСНОВА</span>`;
+        else if ((node.rungs ?? 1) > 1) meta = `<span class="owned-mark">МАКС</span>`;
+        else meta = `<span class="owned-mark">КУПЛЕНО</span>`;
+      } else if (state === 'available') {
+        const rungs = node.rungs ?? 1;
+        const rings = this.engine.state.nodeRings[node.id] ?? 0;
+        if (rungs > 1) {
+          meta = `<span class="rung-mark">Уровень ${rings + 1}/${rungs}</span> ${formatNumber(this.engine.getNodeCost(node))} золота`;
+        } else {
+          meta = `<span class="coin-dot"></span>${formatNumber(this.engine.getNodeCost(node))} золота`;
+        }
+      } else {
         meta = 'ЗАКРЫТО';
       }
       const left = (pos.x / TREE_W) * 100;
@@ -1491,7 +1507,7 @@ export class UI {
           data-state="${state}"
           data-afford="${afford ? 'true' : 'false'}"
           style="left:${left.toFixed(3)}%;top:${top.toFixed(3)}%;width:${w.toFixed(3)}%;height:${h.toFixed(3)}%;--branch:${branchColor}"
-          aria-label="${node.name}: ${node.desc} ${state === 'owned' ? 'Куплено' : state === 'available' ? `Цена ${this.engine.getNodeCost(node)}` : 'Закрыто'}"
+          aria-label="${node.name}: ${node.desc}${state === 'owned' ? (node.rungs && node.rungs > 1 ? ', максимальный уровень' : ', куплено') : state === 'available' ? (node.rungs && node.rungs > 1 ? `, уровень ${this.engine.state.nodeRings[node.id] + 1} из ${node.rungs}, цена ${this.engine.getNodeCost(node)} золота` : `, цена ${this.engine.getNodeCost(node)} золота`) : ', закрыто'}"
         >
           <span class="tree-ico"><canvas class="icon-canvas" data-icon="${node.icon}" aria-hidden="true"></canvas></span>
           <span class="tree-text">
